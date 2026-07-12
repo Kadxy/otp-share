@@ -1,0 +1,126 @@
+{
+  "metadata": {
+    "title": "OTP Share",
+    "description": "在浏览器中生成双重验证动态码，并在不泄露密钥的情况下分享临时访问链接。",
+    "secureShareTitle": "安全验证码 | OTP Share",
+    "secureShareDescription": "查看他人与你分享的临时动态验证码。"
+  },
+  "language": {
+    "switchToChinese": "切换到中文",
+    "switchToEnglish": "切换到英文"
+  },
+  "theme": {
+    "useDarkMode": "使用深色模式",
+    "useLightMode": "使用浅色模式",
+    "darkModeTitle": "深色模式",
+    "lightModeTitle": "浅色模式"
+  },
+  "home": {
+    "tagline": "只分享验证码，不分享密钥。"
+  },
+  "generator": {
+    "input": {
+      "label": "设置密钥",
+      "placeholder": "输入设置密钥",
+      "paste": "粘贴设置密钥",
+      "invalidFormat": "设置密钥只能包含 A–Z 和 2–7。"
+    },
+    "token": {
+      "copyWithValue": "复制动态验证码 {token}",
+      "enterKey": "输入设置密钥以生成验证码",
+      "copyTitle": "复制验证码",
+      "validity": "验证码有效期",
+      "empty": "验证码会显示在这里",
+      "copied": "已复制"
+    },
+    "actions": {
+      "settings": "设置",
+      "qrCode": "二维码",
+      "share": "分享"
+    },
+    "overlay": {
+      "label": "OTP 选项",
+      "close": "关闭选项"
+    }
+  },
+  "settings": {
+    "algorithm": "算法",
+    "digits": "位数",
+    "digitsValue": "{digits} 位",
+    "period": "周期",
+    "periodSeconds": "{period} 秒"
+  },
+  "qr": {
+    "separator": "或",
+    "openTitle": "在身份验证器应用中打开",
+    "openAuthenticator": "打开身份验证器",
+    "scanDescription": "使用身份验证器扫描此二维码。"
+  },
+  "share": {
+    "setup": {
+      "copyTitle": "复制设置链接",
+      "copyAria": "复制设置链接",
+      "copiedAria": "设置链接已复制"
+    },
+    "temporary": {
+      "menuTitle": "创建临时链接",
+      "menuDescription": "到期后自动失效",
+      "back": "返回分享选项",
+      "title": "临时链接",
+      "expiresAfter": "有效期",
+      "expiryHours": "{hours} 小时",
+      "burnTitle": "阅后即焚",
+      "create": "创建临时链接",
+      "creating": "正在创建链接…",
+      "createFailed": "创建失败，请重试"
+    },
+    "result": {
+      "title": "链接已就绪",
+      "linkLabel": "临时分享链接",
+      "copy": "复制临时分享链接",
+      "copied": "临时分享链接已复制",
+      "createAnother": "再创建一个"
+    }
+  },
+  "secureShare": {
+    "loading": "正在打开安全分享…",
+    "backToGenerator": "返回生成器",
+    "status": {
+      "notFound": {
+        "title": "找不到链接",
+        "description": "请检查网址，或让发送者重新创建链接。"
+      },
+      "burned": {
+        "title": "链接已被打开",
+        "description": "这个一次性链接已经被查看过。"
+      },
+      "expired": {
+        "title": "链接已过期",
+        "description": "这个临时分享已失效。"
+      },
+      "network": {
+        "title": "无法连接",
+        "description": "请检查网络连接后重新打开链接。"
+      },
+      "generic": {
+        "title": "无法打开链接",
+        "description": "打开安全分享时出现了问题。"
+      },
+      "windowEnded": {
+        "title": "验证码时段已结束",
+        "description": "请让发送者重新创建一个安全链接。"
+      }
+    },
+    "badge": {
+      "secure": "安全验证码",
+      "oneTime": "仅可查看一次"
+    },
+    "remaining": {
+      "hoursMinutes": "剩余 {hours} 小时 {minutes} 分钟",
+      "hours": "剩余 {hours} 小时",
+      "minutes": "剩余 {minutes} 分钟"
+    },
+    "currentCode": "当前动态验证码",
+    "secretNeverUploaded": "发送者的设置密钥从未上传。"
+  }
+}

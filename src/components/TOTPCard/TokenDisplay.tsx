@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Check, KeyRound } from 'lucide-react';
 import clsx from 'clsx';
+import { useTranslations } from 'next-intl';
 
 interface Props {
     token: string;
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function TokenDisplay({ token, progress, timeLeft, isValid }: Props) {
+    const t = useTranslations('generator.token');
     const [copied, setCopied] = useState(false);
     const timerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -19,9 +21,14 @@ export function TokenDisplay({ token, progress, timeLeft, isValid }: Props) {
         };
     }, []);
 
-    const handleCopy = () => {
+    const handleCopy = async () => {
         if (!isValid) return;
-        navigator.clipboard.writeText(token);
+
+        try {
+            await navigator.clipboard.writeText(token);
+        } catch {
+            return;
+        }
 
         if (timerRef.current) clearTimeout(timerRef.current);
         setCopied(true);
@@ -32,61 +39,74 @@ export function TokenDisplay({ token, progress, timeLeft, isValid }: Props) {
     };
 
     const isUrgent = timeLeft < 5;
-    const activeColorClass = isUrgent ? "text-amber-600" : "text-gray-900";
-    const activeBgClass = isUrgent ? "bg-amber-500" : "bg-gray-900";
+    const activeColorClass = isUrgent ? "text-warning" : "text-ink";
+    const activeBgClass = isUrgent ? "bg-warning" : "bg-brand-strong";
+    const firstHalf = token.slice(0, Math.ceil(token.length / 2));
+    const secondHalf = token.slice(Math.ceil(token.length / 2));
 
     return (
-        <div className="relative w-full p-8 pt-4 min-h-[180px] flex flex-col justify-center">
-            <div
+        <div className="relative flex min-h-[168px] w-full flex-col justify-center p-4 pt-2 sm:min-h-[180px] sm:p-8 sm:pt-4">
+            <button
+                type="button"
                 onClick={handleCopy}
+                disabled={!isValid}
+                aria-label={isValid ? t('copyWithValue', { token }) : t('enterKey')}
+                title={isValid ? t('copyTitle') : undefined}
                 className={clsx(
-                    "relative w-full h-40 rounded-2xl transition-all duration-200 cursor-pointer select-none p-[2px] group",
-                    "active:scale-[0.98] active:brightness-95",
-                    isValid
-                        ? "bg-gray-100 hover:bg-gray-300 shadow-sm"
-                        : "bg-transparent"
+                    "focus-ring group relative h-[8.75rem] w-full select-none rounded-2xl text-left transition-all duration-200 sm:h-40",
+                    isValid && "cursor-pointer active:scale-[0.985] active:brightness-95",
+                    "bg-transparent"
                 )}
             >
                 <div className={clsx(
-                    "relative w-full h-full rounded-[14px] overflow-hidden isolate [mask-image:linear-gradient(white,white)]",
-                    isValid ? "bg-white" : "bg-gray-50"
+                    "relative isolate h-full w-full overflow-hidden rounded-2xl bg-muted-surface transition-colors [mask-image:linear-gradient(white,white)]",
+                    isValid && "group-hover:bg-hover-surface"
                 )}>
 
                     {isValid ? (
                         <>
-                            <div className="absolute top-0 left-0 w-full h-1.5 bg-gray-100/50 z-0">
+                            <div
+                                className="absolute left-0 top-0 z-0 h-1.5 w-full bg-transparent"
+                                role="progressbar"
+                                aria-label={t('validity')}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={Math.round(progress)}
+                            >
                                 <div
-                                    className={clsx("h-full transition-all duration-1000 ease-linear rounded-tl-[14px]", activeBgClass)}
+                                    className={clsx("h-full rounded-tl-[14px] transition-all duration-1000 ease-linear", activeBgClass)}
                                     style={{ width: `${progress}%` }}
                                 />
                             </div>
 
-                            <div className="absolute inset-0 flex flex-col items-center justify-center z-0">
-                                <div className={clsx("text-5xl font-mono font-bold tracking-[0.15em] tabular-nums transition-colors duration-300", activeColorClass)}>
-                                    {token.slice(0, Math.ceil(token.length / 2))}
-                                    <span className="text-transparent text-lg"> </span>
-                                    {token.slice(Math.ceil(token.length / 2))}
+                            <div className="absolute inset-0 z-0 flex flex-col items-center justify-center px-3">
+                                <div className={clsx(
+                                    "flex max-w-full items-center justify-center gap-[clamp(0.45rem,2.5vw,1rem)] whitespace-nowrap font-mono text-[clamp(1.85rem,10vw,3rem)] font-bold leading-none tracking-[clamp(0.06em,1.2vw,0.15em)] tabular-nums transition-colors duration-300",
+                                    activeColorClass,
+                                )}>
+                                    <span>{firstHalf}</span>
+                                    <span>{secondHalf}</span>
                                 </div>
                             </div>
                         </>
                     ) : (
-                        <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-300 space-y-3 z-0">
-                            <KeyRound size={32} strokeWidth={1.5} className="opacity-30" />
-                            <div className="text-sm font-medium text-gray-400">Enter Setup Key</div>
+                        <div className="absolute inset-0 z-0 flex flex-col items-center justify-center space-y-3 text-subtle-ink">
+                            <KeyRound size={32} strokeWidth={1.5} className="opacity-50" />
+                            <div className="text-sm font-medium text-muted-ink">{t('empty')}</div>
                         </div>
                     )}
 
                     <div className={clsx(
-                        "absolute inset-0 z-10 flex flex-col items-center justify-center bg-white transition-all duration-200",
-                        copied ? "opacity-100 visible" : "opacity-0 invisible pointer-events-none"
-                    )}>
+                        "absolute inset-0 z-10 flex flex-col items-center justify-center bg-muted-surface transition-all duration-200",
+                        copied ? "visible opacity-100" : "pointer-events-none invisible opacity-0"
+                    )} aria-live="polite">
                         <div className="flex flex-col items-center gap-3 animate-in zoom-in-50 duration-300">
-                            <Check size={48} className="text-gray-900 drop-shadow-sm" strokeWidth={3} />
-                            <span className="text-sm font-black tracking-[0.25em] text-gray-900 uppercase drop-shadow-sm">Copied</span>
+                            <Check size={44} className="text-success" strokeWidth={3} />
+                            <span className="text-xs font-extrabold uppercase tracking-[0.22em] text-ink">{t('copied')}</span>
                         </div>
                     </div>
                 </div>
-            </div>
+            </button>
         </div>
     );
 }

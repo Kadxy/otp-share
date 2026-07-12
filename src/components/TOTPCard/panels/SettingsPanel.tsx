@@ -1,4 +1,5 @@
 import clsx from 'clsx';
+import { useTranslations } from 'next-intl';
 import {
     ALLOWED_ALGOS,
     ALLOWED_DIGITS,
@@ -12,74 +13,82 @@ interface SettingsPanelProps {
 }
 
 export function SettingsPanel({ params, setParams }: SettingsPanelProps) {
-    return (
-        <div className="w-full flex flex-col justify-center animate-in fade-in zoom-in-95 duration-300 space-y-6">
+    const t = useTranslations('settings');
 
-            <div className="space-y-2">
-                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">
-                    Algorithm
-                </label>
-                <div className="grid grid-cols-3 gap-1 bg-gray-100/80 p-1 rounded-xl">
+    return (
+        <div className="flex w-full flex-col justify-center space-y-3 animate-in fade-in zoom-in-95 duration-200">
+
+            <fieldset className="space-y-1.5">
+                <legend className="ml-1 text-xs font-semibold text-muted-ink">
+                    {t('algorithm')}
+                </legend>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted-surface p-1">
                     {ALLOWED_ALGOS.map((algo) => (
                         <button
                             key={algo}
+                            type="button"
+                            aria-pressed={params.algorithm === algo}
                             onClick={() => setParams({ ...params, algorithm: algo })}
                             className={clsx(
-                                "py-2 rounded-lg text-[10px] font-bold transition-all",
+                                "focus-ring min-h-11 rounded-lg text-xs font-bold transition-colors sm:min-h-10",
                                 params.algorithm === algo
-                                    ? "bg-white text-gray-900 shadow-sm"
-                                    : "text-gray-400 hover:text-gray-600"
+                                    ? "bg-raised text-ink"
+                                    : "text-muted-ink hover:bg-hover-surface hover:text-ink"
                             )}
                         >
                             {algo}
                         </button>
                     ))}
                 </div>
-            </div>
+            </fieldset>
 
-            <div className="space-y-2">
-                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">
-                    Digits
-                </label>
-                <div className="grid grid-cols-2 gap-1 bg-gray-100/80 p-1 rounded-xl">
+            <fieldset className="space-y-1.5">
+                <legend className="ml-1 text-xs font-semibold text-muted-ink">
+                    {t('digits')}
+                </legend>
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted-surface p-1">
                     {ALLOWED_DIGITS.map((d) => (
                         <button
                             key={d}
+                            type="button"
+                            aria-pressed={params.digits === d}
                             onClick={() => setParams({ ...params, digits: d })}
                             className={clsx(
-                                "py-2 rounded-lg text-[10px] font-bold transition-all",
+                                "focus-ring min-h-11 rounded-lg text-xs font-bold transition-colors sm:min-h-10",
                                 params.digits === d
-                                    ? "bg-white text-gray-900 shadow-sm"
-                                    : "text-gray-400 hover:text-gray-600"
+                                    ? "bg-raised text-ink"
+                                    : "text-muted-ink hover:bg-hover-surface hover:text-ink"
                             )}
                         >
-                            {d} Digits
+                            {t('digitsValue', { digits: d })}
                         </button>
                     ))}
                 </div>
-            </div>
+            </fieldset>
 
-            <div className="space-y-2">
-                <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">
-                    Period
-                </label>
-                <div className="grid grid-cols-3 gap-1 bg-gray-100/80 p-1 rounded-xl">
+            <fieldset className="space-y-1.5">
+                <legend className="ml-1 text-xs font-semibold text-muted-ink">
+                    {t('period')}
+                </legend>
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted-surface p-1">
                     {ALLOWED_PERIODS.map((p) => (
                         <button
                             key={p}
+                            type="button"
+                            aria-pressed={params.period === p}
                             onClick={() => setParams({ ...params, period: p })}
                             className={clsx(
-                                "py-2 rounded-lg text-[10px] font-bold transition-all",
+                                "focus-ring min-h-11 rounded-lg text-xs font-bold transition-colors sm:min-h-10",
                                 params.period === p
-                                    ? "bg-white text-gray-900 shadow-sm"
-                                    : "text-gray-400 hover:text-gray-600"
+                                    ? "bg-raised text-ink"
+                                    : "text-muted-ink hover:bg-hover-surface hover:text-ink"
                             )}
                         >
-                            {p}s
+                            {t('periodSeconds', { period: p })}
                         </button>
                     ))}
                 </div>
-            </div>
+            </fieldset>
         </div>
     );
 }

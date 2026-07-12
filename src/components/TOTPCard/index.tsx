@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { useTOTP } from '@/hooks/useTOTP';
-import { TOTPParams, ALLOWED_ALGOS, ALLOWED_DIGITS, ALLOWED_PERIODS, Algorithm, Digits, Period } from './types';
+import { TOTPParams } from './types';
 import { InputSection } from './InputSection';
 import { TokenDisplay } from './TokenDisplay';
 import { ActionBar, PanelType } from './ActionBar';
@@ -10,6 +10,11 @@ import { Overlay } from './panels/Overlay';
 import { SharePanel } from './panels/SharePanel';
 import { QRPanel } from './panels/QRPanel';
 import { SettingsPanel } from './panels/SettingsPanel';
+import {
+    decodePublicShareFragment,
+    encodePublicShareFragment,
+    readLegacyPublicShare,
+} from '@/lib/share-url';
 
 export default function TOTPCard() {
     const [secret, setSecret] = useState('');
@@ -17,75 +22,44 @@ export default function TOTPCard() {
     const [params, setParams] = useState<TOTPParams>({ period: 30, digits: 6, algorithm: 'SHA1' });
 
     useEffect(() => {
-        if (typeof window !== 'undefined') {
-            const searchParams = new URLSearchParams(window.location.search);
-            const urlSecret = searchParams.get('secret');
+        const applyIncomingShare = () => {
+            const fragmentShare = decodePublicShareFragment(window.location.hash);
+            const legacyShare = fragmentShare ? null : readLegacyPublicShare(window.location.search);
+            const incomingShare = fragmentShare ?? legacyShare;
 
-            if (urlSecret) {
-                // eslint-disable-next-line react-hooks/set-state-in-effect
-                setSecret(urlSecret.trim());
+            if (!incomingShare) return;
 
-                const algo = searchParams.get('algorithm')?.toUpperCase();
-                const dig = parseInt(searchParams.get('digits') || '6');
-                const per = parseInt(searchParams.get('period') || '30');
+            // Initialize the client-only OTP state from the incoming share URL.
+            setSecret(incomingShare.secret);
+            setParams(incomingShare.params);
 
-                setParams({
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    algorithm: ALLOWED_ALGOS.includes(algo as any) ? (algo as Algorithm) : 'SHA1',
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    digits: ALLOWED_DIGITS.includes(dig as any) ? (dig as Digits) : 6,
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    period: ALLOWED_PERIODS.includes(per as any) ? (per as Period) : 30,
-                });
+            if (legacyShare) {
+                const fragment = encodePublicShareFragment(legacyShare.secret, legacyShare.params);
+                window.history.replaceState(null, '', `${window.location.pathname}#${fragment}`);
             }
-        }
+
+            window.requestAnimationFrame(() => {
+                if (document.activeElement instanceof HTMLElement) {
+                    document.activeElement.blur();
+                }
+            });
+        };
+
+        applyIncomingShare();
+        window.addEventListener('hashchange', applyIncomingShare);
+        return () => window.removeEventListener('hashchange', applyIncomingShare);
     }, []);
-
-    useEffect(() => {
-        if (typeof window !== 'undefined') {
-            const url = new URL(window.location.href);
-
-            if (secret) {
-                url.searchParams.set('secret', secret.replace(/\s/g, ''));
-
-                if (params.algorithm !== 'SHA1') {
-                    url.searchParams.set('algorithm', params.algorithm);
-                } else {
-                    url.searchParams.delete('algorithm');
-                }
-
-                if (params.digits !== 6) {
-                    url.searchParams.set('digits', params.digits.toString());
-                } else {
-                    url.searchParams.delete('digits');
-                }
-
-                if (params.period !== 30) {
-                    url.searchParams.set('period', params.period.toString());
-                } else {
-                    url.searchParams.delete('period');
-                }
-            } else {
-                url.searchParams.delete('secret');
-                url.searchParams.delete('algorithm');
-                url.searchParams.delete('digits');
-                url.searchParams.delete('period');
-            }
-
-            window.history.replaceState(null, '', url.toString());
-        }
-    }, [secret, params]);
 
     const { token, timeLeft, progress, isValid } = useTOTP(secret, params);
 
-    const isDirty = secret.length > 0 && !/^[A-Z2-7\s]+$/i.test(secret);
-    const isError = secret.length > 0 && (isDirty || (!isValid && secret.length >= 8));
+    const isError = secret.length > 0 && !/^[A-Z2-7\s]+$/i.test(secret);
+    const canGenerate = isValid && !isError;
 
     const otpURI = `otpauth://totp/OTPShare?secret=${secret.replace(/\s/g, '')}&issuer=OTPShare&algorithm=${params.algorithm}&digits=${params.digits}&period=${params.period}`;
 
     return (
-        <div className="relative w-full max-w-md perspective-1000">
-            <div className="relative bg-white border border-gray-200 rounded-3xl shadow-xl shadow-gray-100/50 overflow-hidden transition-all duration-300 isolate">
+        <div className="relative w-full max-w-[27rem]">
+            <div className="app-card relative isolate overflow-hidden rounded-3xl bg-surface sm:rounded-[2rem]">
 
                 <InputSection secret={secret} setSecret={setSecret} isError={isError} />
 
@@ -93,28 +67,31 @@ export default function TOTPCard() {
                     token={token}
                     progress={progress}
                     timeLeft={timeLeft}
-                    isValid={isValid}
+                    isValid={canGenerate}
                 />
 
-                {isValid && (
+                {canGenerate && (
                     <ActionBar activePanel={activePanel} onToggle={setActivePanel} />
                 )}
 
-                <Overlay isOpen={activePanel !== 'none'} onClose={() => setActivePanel('none')}>
-                    {activePanel === 'qr' && (
-                        <QRPanel uri={otpURI} />
-                    )}
-
-                    {activePanel === 'settings' && (
-                        <SettingsPanel params={params} setParams={setParams} />
-                    )}
-
-                    {activePanel === 'share' && (
-                        <SharePanel secret={secret} params={params} />
-                    )}
-                </Overlay>
-
             </div>
+
+            <Overlay
+                isOpen={activePanel !== 'none'}
+                onClose={() => setActivePanel('none')}
+            >
+                {activePanel === 'qr' && (
+                    <QRPanel uri={otpURI} />
+                )}
+
+                {activePanel === 'settings' && (
+                    <SettingsPanel params={params} setParams={setParams} />
+                )}
+
+                {activePanel === 'share' && (
+                    <SharePanel secret={secret} params={params} />
+                )}
+            </Overlay>
         </div>
     );
 }

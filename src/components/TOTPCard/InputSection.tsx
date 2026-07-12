@@ -1,5 +1,5 @@
-import { AlertCircle } from 'lucide-react';
-import clsx from 'clsx';
+import { ClipboardPaste } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 
 interface Props {
     secret: string;
@@ -8,29 +8,54 @@ interface Props {
 }
 
 export function InputSection({ secret, setSecret, isError }: Props) {
+    const t = useTranslations('generator.input');
+
+    const handlePaste = async () => {
+        try {
+            const clipboardText = await navigator.clipboard.readText();
+            if (clipboardText) setSecret(clipboardText.trim());
+        } catch {
+            // Clipboard read permission is browser-controlled; manual paste remains available.
+        }
+    };
+
     return (
-        <div className="pt-8 px-8 pb-2">
+        <div className="px-4 pb-2 pt-4 sm:px-8 sm:pt-7">
+            <label htmlFor="setup-key" className="sr-only">{t('label')}</label>
             <div className="relative group">
                 <input
-                    type="text"
+                    id="setup-key"
+                    name="otp-secret-query"
+                    type="search"
                     value={secret}
                     onChange={(e) => setSecret(e.target.value)}
-                    placeholder="Setup Key"
-                    className={clsx(
-                        "w-full pl-4 pr-12 py-4 border-2 rounded-2xl font-mono text-lg transition-all duration-200 outline-none placeholder:text-gray-400 placeholder:font-sans placeholder:font-medium",
-                        isError
-                            ? "bg-red-50/50 border-red-200 text-red-600 focus:border-red-300 focus:ring-4 focus:ring-red-100"
-                            : "bg-gray-50 border-transparent text-gray-900 focus:bg-white focus:border-gray-200 focus:ring-4 focus:ring-gray-100"
-                    )}
+                    placeholder={t('placeholder')}
+                    aria-invalid={isError}
+                    aria-describedby={isError ? 'setup-key-error' : undefined}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="characters"
+                    enterKeyHint="done"
+                    spellCheck={false}
+                    data-1p-ignore="true"
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    className="otp-secret-input min-h-14 w-full rounded-2xl border border-transparent bg-muted-surface py-3.5 pl-4 pr-16 font-mono text-base text-ink outline-none transition-colors duration-150 focus:bg-hover-surface placeholder:font-sans placeholder:font-medium placeholder:text-subtle-ink sm:text-lg"
                 />
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none">
-                    {isError && (
-                        <div className="text-red-500 animate-in fade-in zoom-in duration-200">
-                            <AlertCircle size={20} />
-                        </div>
-                    )}
-                </div>
+                <button
+                    type="button"
+                    onClick={handlePaste}
+                    aria-label={t('paste')}
+                    className="focus-ring absolute right-1.5 top-1/2 inline-flex min-h-11 min-w-11 -translate-y-1/2 items-center justify-center rounded-xl text-muted-ink transition-colors hover:bg-hover-surface hover:text-ink"
+                >
+                    <ClipboardPaste size={18} />
+                </button>
             </div>
+            {isError && (
+                <p id="setup-key-error" className="mt-1.5 px-1 text-[11px] font-medium text-muted-ink">
+                    {t('invalidFormat')}
+                </p>
+            )}
         </div>
     );
 }

@@ -1,0 +1,126 @@
+{
+  "metadata": {
+    "title": "OTP Share",
+    "description": "Generate 2FA tokens in your browser. Share temporary access links without revealing your secret key.",
+    "secureShareTitle": "Secure code | OTP Share",
+    "secureShareDescription": "View a temporary one-time code shared with you."
+  },
+  "language": {
+    "switchToChinese": "Switch to Chinese",
+    "switchToEnglish": "Switch to English"
+  },
+  "theme": {
+    "useDarkMode": "Use dark mode",
+    "useLightMode": "Use light mode",
+    "darkModeTitle": "Dark mode",
+    "lightModeTitle": "Light mode"
+  },
+  "home": {
+    "tagline": "Share the code, not the secret."
+  },
+  "generator": {
+    "input": {
+      "label": "Setup key",
+      "placeholder": "Enter setup key",
+      "paste": "Paste setup key",
+      "invalidFormat": "Setup keys use A–Z and 2–7."
+    },
+    "token": {
+      "copyWithValue": "Copy one-time code {token}",
+      "enterKey": "Enter a setup key to generate a code",
+      "copyTitle": "Copy code",
+      "validity": "Code validity",
+      "empty": "Your code will appear here",
+      "copied": "Copied"
+    },
+    "actions": {
+      "settings": "Settings",
+      "qrCode": "QR code",
+      "share": "Share"
+    },
+    "overlay": {
+      "label": "OTP options",
+      "close": "Close options"
+    }
+  },
+  "settings": {
+    "algorithm": "Algorithm",
+    "digits": "Digits",
+    "digitsValue": "{digits, plural, one {# digit} other {# digits}}",
+    "period": "Period",
+    "periodSeconds": "{period}s"
+  },
+  "qr": {
+    "separator": "Or",
+    "openTitle": "Open in your Authenticator App",
+    "openAuthenticator": "Open Authenticator",
+    "scanDescription": "Scan this QR code with your authenticator."
+  },
+  "share": {
+    "setup": {
+      "copyTitle": "Copy setup link",
+      "copyAria": "Copy setup link",
+      "copiedAria": "Setup link copied"
+    },
+    "temporary": {
+      "menuTitle": "Create temporary link",
+      "menuDescription": "Expires automatically",
+      "back": "Back to share options",
+      "title": "Temporary link",
+      "expiresAfter": "Expires after",
+      "expiryHours": "{hours}h",
+      "burnTitle": "Burn after reading",
+      "create": "Create temporary link",
+      "creating": "Creating link…",
+      "createFailed": "Could not create link. Try again."
+    },
+    "result": {
+      "title": "Link ready",
+      "linkLabel": "Temporary share link",
+      "copy": "Copy temporary share link",
+      "copied": "Temporary share link copied",
+      "createAnother": "Create another"
+    }
+  },
+  "secureShare": {
+    "loading": "Opening secure share…",
+    "backToGenerator": "Back to generator",
+    "status": {
+      "notFound": {
+        "title": "Link not found",
+        "description": "Check the URL, or ask the sender for a new link."
+      },
+      "burned": {
+        "title": "Link already opened",
+        "description": "This one-time link has already been viewed."
+      },
+      "expired": {
+        "title": "Link expired",
+        "description": "This temporary share is no longer active."
+      },
+      "network": {
+        "title": "Could not connect",
+        "description": "Check your connection and try opening the link again."
+      },
+      "generic": {
+        "title": "Could not open link",
+        "description": "Something went wrong while opening this secure share."
+      },
+      "windowEnded": {
+        "title": "Code window ended",
+        "description": "Ask the sender to create a fresh secure link."
+      }
+    },
+    "badge": {
+      "secure": "Secure code",
+      "oneTime": "One-time view"
+    },
+    "remaining": {
+      "hoursMinutes": "{hours}h {minutes}m left",
+      "hours": "{hours}h left",
+      "minutes": "{minutes}m left"
+    },
+    "currentCode": "Current one-time code",
+    "secretNeverUploaded": "The sender's setup key was never uploaded."
+  }
+}

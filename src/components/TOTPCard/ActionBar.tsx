@@ -1,5 +1,6 @@
 import { Settings2, QrCode, Share2 } from 'lucide-react';
 import clsx from 'clsx';
+import { useTranslations } from 'next-intl';
 
 export type PanelType = 'none' | 'qr' | 'settings' | 'share';
 
@@ -9,18 +10,20 @@ interface Props {
 }
 
 export function ActionBar({ activePanel, onToggle }: Props) {
+    const t = useTranslations('generator.actions');
+
     const btnClass = (isActive: boolean) => clsx(
-        "flex flex-col items-center justify-center gap-1.5 transition-colors hover:bg-gray-100 group",
-        isActive ? "bg-white shadow-[inset_0_-2px_0_0_#2563eb]" : ""
+        "group flex min-h-[68px] flex-col items-center justify-center gap-1.5 transition-colors focus-visible:outline-none",
+        isActive ? "bg-raised" : "hover:bg-hover-surface focus-visible:bg-hover-surface",
     );
 
     const iconClass = (isActive: boolean) => clsx(
-        isActive ? "text-blue-600" : "text-gray-400 group-hover:text-gray-700"
+        isActive ? "text-brand" : "text-muted-ink group-hover:text-ink"
     );
 
     const textClass = (isActive: boolean) => clsx(
-        "text-[10px] font-bold uppercase tracking-wider",
-        isActive ? "text-blue-600" : "text-gray-400"
+        "text-[11px] font-semibold",
+        isActive ? "text-brand" : "text-muted-ink"
     );
 
     const handleToggle = (panel: PanelType) => {
@@ -29,20 +32,20 @@ export function ActionBar({ activePanel, onToggle }: Props) {
     };
 
     return (
-        <div className="grid grid-cols-3 border-t border-gray-100 bg-gray-50/50 divide-x divide-gray-100 h-[72px]">
-            <button onClick={() => handleToggle('settings')} className={btnClass(activePanel === 'settings')}>
+        <div className="grid h-[68px] grid-cols-3 bg-muted-surface" id="totp-actions">
+            <button type="button" onClick={() => handleToggle('settings')} className={btnClass(activePanel === 'settings')} aria-expanded={activePanel === 'settings'} aria-pressed={activePanel === 'settings'} aria-controls="totp-panel">
                 <Settings2 size={20} className={iconClass(activePanel === 'settings')} />
-                <span className={textClass(activePanel === 'settings')}>Params</span>
+                <span className={textClass(activePanel === 'settings')}>{t('settings')}</span>
             </button>
 
-            <button onClick={() => handleToggle('qr')} className={btnClass(activePanel === 'qr')}>
+            <button type="button" onClick={() => handleToggle('qr')} className={btnClass(activePanel === 'qr')} aria-expanded={activePanel === 'qr'} aria-pressed={activePanel === 'qr'} aria-controls="totp-panel">
                 <QrCode size={20} className={iconClass(activePanel === 'qr')} />
-                <span className={textClass(activePanel === 'qr')}>QR Code</span>
+                <span className={textClass(activePanel === 'qr')}>{t('qrCode')}</span>
             </button>
 
-            <button onClick={() => handleToggle('share')} className={btnClass(activePanel === 'share')}>
+            <button type="button" onClick={() => handleToggle('share')} className={btnClass(activePanel === 'share')} aria-expanded={activePanel === 'share'} aria-pressed={activePanel === 'share'} aria-controls="totp-panel">
                 <Share2 size={20} className={iconClass(activePanel === 'share')} />
-                <span className={textClass(activePanel === 'share')}>Share</span>
+                <span className={textClass(activePanel === 'share')}>{t('share')}</span>
             </button>
         </div>
     );

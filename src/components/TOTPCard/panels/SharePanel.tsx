@@ -1,42 +1,115 @@
-import { useState } from 'react';
-import { Globe, Lock, ArrowRight, Check, Copy, ChevronLeft, AlertTriangle, Flame, Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+    ArrowRight,
+    Check,
+    ChevronLeft,
+    Copy,
+    Link2,
+    Loader2,
+    TimerReset,
+} from 'lucide-react';
 import clsx from 'clsx';
+import { useTranslations } from 'next-intl';
 import { TOTPParams } from '../types';
 import { calculateCodes } from '../utils';
+import { buildPublicShareUrl } from '@/lib/share-url';
 
 interface Props {
     secret: string;
     params: TOTPParams;
 }
 
+interface CopyFieldProps {
+    url: string;
+    label: string;
+}
+
+function CopyField({ url, label }: CopyFieldProps) {
+    const t = useTranslations();
+    const [copied, setCopied] = useState(false);
+
+    const handleCopy = async () => {
+        if (!url) return;
+
+        try {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1400);
+        } catch {
+            // The read-only field still supports manual selection and copy.
+        }
+    };
+
+    return (
+        <div className="flex items-center gap-1.5 rounded-2xl bg-muted-surface p-1.5">
+            <input
+                type="text"
+                readOnly
+                value={url}
+                aria-label={label}
+                className="min-w-0 flex-1 cursor-text truncate border-none bg-transparent px-2 font-mono text-xs text-soft-ink outline-none"
+                onClick={(event) => event.currentTarget.select()}
+            />
+            <button
+                type="button"
+                onClick={handleCopy}
+                disabled={!url}
+                aria-label={copied ? t('share.result.copied') : t('share.result.copy')}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-raised text-muted-ink transition-colors hover:text-ink focus-visible:outline-none focus-visible:text-brand disabled:cursor-not-allowed disabled:opacity-50"
+            >
+                {copied ? <Check size={17} className="text-brand" /> : <Copy size={17} />}
+            </button>
+        </div>
+    );
+}
+
 export function SharePanel({ secret, params }: Props) {
-    const [step, setStep] = useState<'menu' | 'warning' | 'config' | 'result'>('menu');
+    const t = useTranslations();
+    const [step, setStep] = useState<'menu' | 'config' | 'result'>('menu');
     const [secureConfig, setSecureConfig] = useState({ oneTime: true, expiresIn: '1h' });
     const [generatedLink, setGeneratedLink] = useState('');
-    const [urlCopied, setUrlCopied] = useState(false);
+    const [publicLink, setPublicLink] = useState('');
+    const [publicCopied, setPublicCopied] = useState(false);
     const [isCreating, setIsCreating] = useState(false);
+    const [createError, setCreateError] = useState(false);
 
-    const handleCopyPublicUrl = () => {
-        if (typeof window !== 'undefined') {
-            navigator.clipboard.writeText(window.location.href);
-            setUrlCopied(true);
-            setTimeout(() => setUrlCopied(false), 2000);
+    useEffect(() => {
+        setPublicLink(buildPublicShareUrl(window.location.origin, secret, params));
+    }, [secret, params]);
+
+    const handleCopyPublicLink = async () => {
+        if (!publicLink) return;
+
+        try {
+            await navigator.clipboard.writeText(publicLink);
+            setPublicCopied(true);
+            window.setTimeout(() => setPublicCopied(false), 1200);
+        } catch {
+            // Clipboard access is browser-controlled.
         }
     };
 
     const handleCreateSecureLink = async () => {
         setIsCreating(true);
+        setCreateError(false);
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 10_000);
 
         try {
             const hoursMap: Record<string, number> = { '1h': 1, '12h': 12, '24h': 24 };
             const hours = hoursMap[secureConfig.expiresIn] || 1;
-
             const now = Math.floor(Date.now() / 1000);
             const firstCodeTimestamp = Math.floor(now / params.period) * params.period;
+            const codes = calculateCodes(
+                secret,
+                params.period,
+                params.digits,
+                params.algorithm,
+                hours,
+                firstCodeTimestamp,
+            );
 
-            const codes = calculateCodes(secret, params.period, params.digits, params.algorithm, hours, firstCodeTimestamp);
-
-            const res = await fetch('/api/share', {
+            const response = await fetch('/api/share', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -44,222 +117,189 @@ export function SharePanel({ secret, params }: Props) {
                     period: params.period,
                     startTime: firstCodeTimestamp,
                     expiresIn: secureConfig.expiresIn,
-                    burnAfterReading: secureConfig.oneTime
-                })
+                    burnAfterReading: secureConfig.oneTime,
+                }),
+                signal: controller.signal,
             });
 
-            if (!res.ok) throw new Error('Failed to create link');
+            const data = await response.json().catch(() => null) as { id?: unknown; error?: unknown } | null;
 
-            const data = await res.json();
-            const link = `${window.location.origin}/view/${data.id}`;
-            setGeneratedLink(link);
+            if (!response.ok) throw new Error('CREATE_FAILED');
+
+            if (!data || typeof data.id !== 'string') {
+                throw new Error('INVALID_RESPONSE');
+            }
+
+            setGeneratedLink(`${window.location.origin}/s/${data.id}`);
             setStep('result');
-
-        } catch (e) {
-            alert("Error creating link. Please try again.");
-            console.error(e);
+        } catch {
+            setCreateError(true);
         } finally {
+            window.clearTimeout(timeoutId);
             setIsCreating(false);
         }
     };
 
-    const UrlCopyBox = ({ url }: { url: string }) => {
-        const [copied, setCopied] = useState(false);
-        return (
-            <div className="flex items-center gap-2 p-1.5 bg-gray-50 border border-gray-200 rounded-xl">
-                <input
-                    type="text"
-                    readOnly
-                    value={url}
-                    className="flex-1 bg-transparent border-none text-xs text-gray-600 font-mono px-2 focus:ring-0 focus:outline-none cursor-default truncate"
-                    onClick={(e) => e.currentTarget.select()}
-                />
-                <button
-                    onClick={() => {
-                        navigator.clipboard.writeText(url);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 2000);
-                    }}
-                    className={clsx(
-                        "p-2 rounded-lg transition-all shadow-sm border cursor-pointer",
-                        copied
-                            ? "bg-green-50 text-green-600 border-green-200"
-                            : "bg-white text-gray-700 hover:text-black border-gray-100 hover:border-gray-300"
-                    )}
-                >
-                    {copied ? <Check size={16} /> : <Copy size={16} />}
-                </button>
-            </div>
-        );
-    };
-
     if (step === 'menu') {
         return (
-            <div className="w-full flex flex-col justify-center animate-in fade-in zoom-in-95 duration-300 space-y-6">
-                <div className="space-y-2">
-                    <div className="flex items-center gap-2 mb-1">
-                        <Globe size={14} className="text-blue-500" />
-                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Public Link</label>
-                    </div>
-                    <div className="flex items-center gap-2 p-1.5 bg-gray-50 border border-gray-200 rounded-xl">
-                        <input
-                            type="text"
-                            readOnly
-                            value={typeof window !== 'undefined' ? window.location.href : ''}
-                            className="flex-1 bg-transparent border-none text-xs text-gray-600 font-mono px-2 focus:ring-0 focus:outline-none cursor-default truncate"
-                            onClick={(e) => e.currentTarget.select()}
-                        />
-                        <button
-                            onClick={handleCopyPublicUrl}
-                            className={clsx(
-                                "p-2 rounded-lg transition-all shadow-sm border cursor-pointer",
-                                urlCopied ? "bg-green-50 text-green-600 border-green-200" : "bg-white text-gray-700 hover:text-black border-gray-100 hover:border-gray-300"
-                            )}
-                        >
-                            {urlCopied ? <Check size={16} /> : <Copy size={16} />}
-                        </button>
-                    </div>
-                    <p className="text-[10px] text-gray-400 px-1">Contains secret key in plain text. Share with caution.</p>
-                </div>
+            <div className="w-full space-y-1.5 animate-in fade-in zoom-in-95 duration-150">
+                <button
+                    type="button"
+                    onClick={handleCopyPublicLink}
+                    disabled={!publicLink}
+                    aria-label={publicCopied ? t('share.setup.copiedAria') : t('share.setup.copyAria')}
+                    className="group flex min-h-16 w-full items-center gap-3 rounded-xl border border-line bg-raised px-2.5 py-3 text-left transition-colors hover:bg-muted-surface focus-visible:bg-muted-surface focus-visible:outline-none disabled:opacity-50"
+                >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-direct-soft text-direct">
+                        <Link2 size={17} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-ink">{t('share.setup.copyTitle')}</span>
+                        <span className="mt-0.5 block truncate font-mono text-xs text-muted-ink">
+                            {publicLink}
+                        </span>
+                    </span>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center text-muted-ink transition-colors group-hover:text-ink">
+                        {publicCopied ? <Check size={17} className="text-direct" /> : <Copy size={17} />}
+                    </span>
+                </button>
 
-                <div className="space-y-2">
-                    <div className="flex items-center gap-2 mb-1">
-                        <Lock size={14} className="text-purple-500" />
-                        <label className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Secure Link</label>
-                    </div>
-                    <button
-                        onClick={() => setStep('warning')}
-                        className="w-full flex items-center justify-between p-3 bg-white border border-gray-200 hover:border-purple-300 hover:bg-purple-50/50 rounded-lg transition-all group shadow-sm cursor-pointer"
-                    >
-                        <div className="flex flex-col items-start gap-0.5">
-                            <span className="text-xs font-semibold text-gray-900 group-hover:text-purple-700">Create Secure Link</span>
-                            <span className="text-[10px] text-gray-500 group-hover:text-purple-600/70">Expiration & Security Options</span>
-                        </div>
-                        <ArrowRight size={14} className="text-gray-300 group-hover:text-purple-400 transition-colors" />
-                    </button>
-                </div>
-            </div>
-        );
-    }
-
-    if (step === 'warning') {
-        return (
-            <div className="w-full flex items-center justify-center animate-in fade-in zoom-in-95 duration-300">
-                <div className="text-center space-y-4 max-w-[260px]">
-                    <div className="w-10 h-10 bg-amber-50 rounded-full flex items-center justify-center mx-auto">
-                        <AlertTriangle size={20} className="text-amber-600" />
-                    </div>
-                    <div className="space-y-1">
-                        <h3 className="text-xs font-bold text-gray-900">Security Notice</h3>
-                        <p className="text-[11px] text-gray-500 leading-relaxed px-2">
-                            Secret key stays in your browser. <br />
-                            We only <strong>cook up</strong> the temporary codes.
-                        </p>
-                    </div>
-                    <div className="pt-2 space-y-2">
-                        <button
-                            onClick={() => setStep('config')}
-                            className="w-full py-2 bg-gray-900 text-white rounded-lg text-[11px] font-semibold uppercase tracking-wide hover:bg-black transition-colors cursor-pointer"
-                        >
-                            Continue
-                        </button>
-                        <button
-                            onClick={() => setStep('menu')}
-                            className="block w-full text-[11px] text-gray-400 hover:text-gray-600 font-medium cursor-pointer"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </div>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setCreateError(false);
+                        setStep('config');
+                    }}
+                    className="group flex min-h-16 w-full items-center gap-3 rounded-xl border border-line bg-raised px-2.5 py-3 text-left transition-colors hover:bg-muted-surface focus-visible:bg-muted-surface focus-visible:outline-none"
+                >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                        <TimerReset size={17} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold text-ink">{t('share.temporary.menuTitle')}</span>
+                        <span className="mt-0.5 block truncate text-xs text-muted-ink">{t('share.temporary.menuDescription')}</span>
+                    </span>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center text-muted-ink">
+                        <ArrowRight size={17} className="transition-colors group-hover:text-ink" />
+                    </span>
+                </button>
             </div>
         );
     }
 
     if (step === 'config') {
+        const createButtonLabel = isCreating
+            ? t('share.temporary.creating')
+            : t('share.temporary.create');
+
         return (
-            <div className="w-full space-y-4 animate-in slide-in-from-right-8 duration-300">
-                <div className="flex items-center gap-2 pb-1 border-b border-gray-100">
-                    <button onClick={() => setStep('warning')} className="p-1 -ml-2 text-gray-400 hover:text-gray-900 cursor-pointer">
-                        <ChevronLeft size={18} />
+            <div className="w-full space-y-4 animate-in slide-in-from-right-4 duration-150">
+                <div className="flex items-start gap-1">
+                    <button
+                        type="button"
+                        onClick={() => setStep('menu')}
+                        aria-label={t('share.temporary.back')}
+                        className="-ml-2 inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg text-muted-ink transition-colors hover:bg-hover-surface hover:text-ink focus-visible:outline-none focus-visible:bg-hover-surface"
+                    >
+                        <ChevronLeft size={19} />
                     </button>
-                    <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider">Link Settings</h3>
+                    <div className="pt-2">
+                        <h2 className="text-sm font-bold text-ink">{t('share.temporary.title')}</h2>
+                    </div>
                 </div>
 
-                <div className="space-y-4">
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">Valid For</label>
-                        <div className="grid grid-cols-3 gap-2">
-                            {['1h', '12h', '24h'].map(time => (
+                <div className="space-y-1">
+                    <div className="grid min-h-12 grid-cols-[auto_minmax(0,1fr)] items-center gap-4 px-1">
+                        <span className="text-sm font-semibold text-ink">
+                            {t('share.temporary.expiresAfter')}
+                        </span>
+                        <div
+                            className="grid grid-cols-3 gap-1 rounded-xl bg-muted-surface p-1"
+                            role="group"
+                            aria-label={t('share.temporary.expiresAfter')}
+                        >
+                            {['1h', '12h', '24h'].map((time) => (
                                 <button
                                     key={time}
+                                    type="button"
+                                    aria-pressed={secureConfig.expiresIn === time}
                                     onClick={() => setSecureConfig({ ...secureConfig, expiresIn: time })}
                                     className={clsx(
-                                        "py-2 rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+                                        "focus-ring min-h-9 whitespace-nowrap rounded-lg px-1 text-xs font-semibold transition-colors",
                                         secureConfig.expiresIn === time
-                                            ? "bg-gray-900 text-white border-gray-900 shadow-sm"
-                                            : "bg-white text-gray-600 border-gray-200 hover:border-gray-300"
+                                            ? "bg-raised text-brand shadow-sm"
+                                            : "text-muted-ink hover:bg-hover-surface hover:text-ink",
                                     )}
                                 >
-                                    {time}
+                                    {t('share.temporary.expiryHours', { hours: Number.parseInt(time, 10) })}
                                 </button>
                             ))}
                         </div>
                     </div>
 
-                    <div className="space-y-2">
-                        <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wider ml-1">Restriction</label>
-                        <button
-                            onClick={() => setSecureConfig({ ...secureConfig, oneTime: !secureConfig.oneTime })}
+                    <button
+                        type="button"
+                        role="switch"
+                        aria-checked={secureConfig.oneTime}
+                        onClick={() => setSecureConfig({ ...secureConfig, oneTime: !secureConfig.oneTime })}
+                        className="focus-ring flex min-h-12 w-full items-center justify-between rounded-xl px-1 text-left transition-colors hover:bg-hover-surface"
+                    >
+                        <span className="text-sm font-semibold text-ink">{t('share.temporary.burnTitle')}</span>
+                        <span
+                            aria-hidden="true"
                             className={clsx(
-                                "w-full flex items-center justify-between p-3 rounded-lg border transition-all cursor-pointer",
-                                secureConfig.oneTime
-                                    ? "bg-purple-50 border-purple-200 shadow-sm"
-                                    : "bg-white border-gray-200 hover:border-gray-300"
+                                "relative ml-4 h-6 w-10 shrink-0 rounded-full transition-colors duration-150",
+                                secureConfig.oneTime ? "bg-brand-strong" : "bg-line-strong",
                             )}
                         >
-                            <div className="flex items-center gap-2.5">
-                                <div className={clsx(
-                                    "p-1.5 rounded-lg transition-colors",
-                                    secureConfig.oneTime ? "bg-purple-100 text-purple-600" : "bg-gray-100 text-gray-400"
-                                )}>
-                                    <Flame size={16} />
-                                </div>
-                                <div className="text-left">
-                                    <div className={clsx("text-xs font-semibold transition-colors", secureConfig.oneTime ? "text-purple-900" : "text-gray-700")}>
-                                        Burn after reading
-                                    </div>
-                                    <div className="text-[10px] text-gray-400">Valid for one-time view only</div>
-                                </div>
-                            </div>
-                            {secureConfig.oneTime && <Check size={14} className="text-purple-600" />}
-                        </button>
-                    </div>
+                            <span
+                                className={clsx(
+                                    "absolute left-1 top-1 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150",
+                                    secureConfig.oneTime && "translate-x-4",
+                                )}
+                            />
+                        </span>
+                    </button>
                 </div>
 
-                <button
-                    onClick={handleCreateSecureLink}
-                    disabled={isCreating}
-                    className="w-full py-2.5 bg-gray-900 text-white rounded-lg text-[11px] font-semibold uppercase tracking-wide hover:bg-black transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 mt-2 cursor-pointer"
-                >
-                    {isCreating ? <Loader2 size={14} className="animate-spin" /> : "Generate Link"}
-                </button>
+                <div className="flex min-h-10 items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                        {createError ? (
+                            <p role="alert" className="text-xs font-medium text-danger">
+                                {t('share.temporary.createFailed')}
+                            </p>
+                        ) : null}
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleCreateSecureLink}
+                        disabled={isCreating}
+                        className="focus-ring inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-strong px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-brand disabled:cursor-not-allowed disabled:opacity-55"
+                    >
+                        {isCreating ? <Loader2 size={15} className="animate-spin" /> : null}
+                        <span>{createButtonLabel}</span>
+                        {!isCreating ? <ArrowRight size={15} /> : null}
+                    </button>
+                </div>
             </div>
         );
     }
 
     return (
-        <div className="w-full space-y-6 animate-in slide-in-from-right-8 duration-300 text-center">
-            <div className="w-12 h-12 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto">
-                <Check size={24} />
+        <div className="w-full space-y-3 text-center animate-in slide-in-from-right-4 duration-150">
+            <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                <Check size={20} />
             </div>
-            <div className="space-y-1">
-                <h3 className="text-sm font-bold text-gray-900">Link Ready</h3>
-            </div>
+            <h2 className="text-base font-bold text-ink">{t('share.result.title')}</h2>
 
-            <UrlCopyBox url={generatedLink} />
+            <CopyField url={generatedLink} label={t('share.result.linkLabel')} />
 
-            <button onClick={() => setStep('config')} className="text-xs text-gray-400 hover:text-gray-600 font-medium underline underline-offset-2 cursor-pointer">
-                Create another
+            <button
+                type="button"
+                onClick={() => setStep('config')}
+                className="min-h-10 rounded-lg px-3 text-sm font-semibold text-muted-ink transition-colors hover:bg-hover-surface hover:text-ink focus-visible:outline-none focus-visible:bg-hover-surface"
+            >
+                {t('share.result.createAnother')}
             </button>
         </div>
     );
