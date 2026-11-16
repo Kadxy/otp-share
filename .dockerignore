@@ -6,3 +6,10 @@ screenshot
 .env*
 *.log
 *.tsbuildinfo
+.github
+.vscode
+.DS_Store
+*.md
+compose.yaml
+Dockerfile
+.dockerignore

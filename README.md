@@ -8,7 +8,9 @@
 
 Generate TOTP codes locally, create setup links, share temporary code access, or expose the current code through a stateless API.
 
-[Report Bug](https://github.com/Kadxy/OTP-share/issues) · [Request Feature](https://github.com/Kadxy/OTP-share/issues)
+English · [简体中文](README.zh-CN.md)
+
+[Report Bug](https://github.com/Kadxy/otp-share/issues) · [Request Feature](https://github.com/Kadxy/otp-share/issues)
 
 </div>
 
@@ -20,7 +22,7 @@ Generate TOTP codes locally, create setup links, share temporary code access, or
 - Offers client-only setup links and Redis-backed temporary code links.
 - Returns the current code from `/api/code` as JSON or plain text.
 - Includes English and Simplified Chinese interfaces, plus light and dark themes.
-- Ships with a multi-stage Docker image that uses Bun for dependency installation and Node.js 22 for production, plus an ephemeral Redis Compose service.
+- Publishes prebuilt `linux/amd64` and `linux/arm64` images to GHCR; a single Compose file deploys the app with an ephemeral Redis.
 
 ## Access Modes
 
@@ -36,17 +38,17 @@ These modes are not interchangeable. A setup link protects the secret from the a
 
 ## Quick Start
 
-Requirements: Docker with the Compose plugin.
+Requirements: Docker with the Compose plugin (`docker compose`).
 
 ```bash
-git clone https://github.com/Kadxy/OTP-share.git
-cd OTP-share
-docker compose up -d --build
+mkdir otp-share && cd otp-share
+curl -fsSLO https://raw.githubusercontent.com/Kadxy/otp-share/refs/heads/main/compose.yaml
+docker compose up -d
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The Compose deployment needs no environment file, database migration, or initialization command.
+Open [http://localhost:3000](http://localhost:3000). Only `compose.yaml` is needed: there is no repository to clone, image to build, environment file, database migration, or initialization command.
 
-To use another host port:
+To use another host port, set `PORT` in the shell or in a `.env` file next to `compose.yaml`:
 
 ```bash
 PORT=8080 docker compose up -d
@@ -57,11 +59,44 @@ Useful commands:
 ```bash
 docker compose ps
 docker compose logs -f app
-docker compose up -d --build
 docker compose down
 ```
 
-The app container exposes only port `3000`. Redis is reachable only from the internal Compose network.
+The app container publishes only port `3000`. Redis is reachable only from the internal Compose network.
+
+### Upgrading
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Compose recreates only the containers whose image or configuration changed. Recreating the Redis container discards all active temporary links; to upgrade only the app and keep them, run `docker compose pull app` instead of `docker compose pull`.
+
+## Docker Images
+
+Images are built by GitHub Actions on native amd64 and arm64 runners and published to `ghcr.io/kadxy/otp-share`:
+
+| Tag | Source |
+| --- | --- |
+| `latest` | The latest commit on `main` |
+| `X.Y.Z`, `X.Y` | Release tags such as `v1.2.3` |
+| `sha-<commit>` | A specific commit, for example `sha-b0ca842` |
+
+`latest` follows `main`. To pin a version, set `OTP_SHARE_TAG` in the shell or in `.env`:
+
+```bash
+OTP_SHARE_TAG=1.2.3 docker compose up -d
+```
+
+To run a locally built image instead:
+
+```bash
+git clone https://github.com/Kadxy/otp-share.git
+cd otp-share
+docker build -t ghcr.io/kadxy/otp-share:local .
+OTP_SHARE_TAG=local docker compose up -d
+```
 
 ## Setup Links
 
@@ -218,19 +253,33 @@ docker rm -f otp-share-dev-redis
 
 ## Configuration
 
-| Variable | Default | Scope |
-| --- | --- | --- |
-| `REDIS_URL` | `redis://127.0.0.1:6379` | Application connection used only by temporary links; Compose sets it to `redis://redis:6379` |
-| `PORT` | `3000` | Docker Compose host-port substitution, as in `PORT=8080 docker compose up -d` |
+Compose variables can be set in the shell or in a `.env` file next to `compose.yaml`:
 
-When running the Docker image without the provided Compose file, set `REDIS_URL` to a reachable Redis instance if temporary links are required.
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3000` | Host port for the app. Use `127.0.0.1:3000` to accept connections only from the local machine, such as a reverse proxy on the same host |
+| `OTP_SHARE_TAG` | `latest` | Image tag of `ghcr.io/kadxy/otp-share` |
+
+The application itself reads one variable:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `REDIS_URL` | `redis://127.0.0.1:6379` | Redis connection used only by temporary links; Compose sets it to `redis://redis:6379` |
+
+To run the image without the provided Compose file, point `REDIS_URL` at a reachable Redis instance if temporary links are required:
+
+```bash
+docker run -d -p 3000:3000 \
+  -e REDIS_URL=redis://redis.example.internal:6379 \
+  ghcr.io/kadxy/otp-share:latest
+```
 
 ## Storage Behavior
 
 The provided Redis service is intentionally ephemeral:
 
 - RDB snapshots and AOF are disabled.
-- `/data` is mounted as a 16 MB `tmpfs` rather than a disk-backed volume.
+- `/data` is mounted as a 16 MB `tmpfs` rather than a disk-backed volume, so no anonymous volumes are left behind.
 - Redis `maxmemory` is set to 128 MB. This is a Redis dataset limit, not a container or process memory limit.
 - The `volatile-ttl` eviction policy may remove active links before their configured TTL when Redis is under memory pressure.
 
@@ -241,6 +290,7 @@ Multiple app replicas can share the same Redis instance behind a load balancer. 
 ## Production and Reverse Proxy Checklist
 
 - Terminate HTTPS before exposing the application publicly.
+- When the reverse proxy runs on the same host, set `PORT=127.0.0.1:3000` so the app is not reachable directly.
 - Deploy the app at the origin root, such as `https://otp.example.com/`. The current client URLs and API calls do not support mounting the app below a subpath such as `/otp-share`.
 - Keep host, container, and user-device clocks synchronized with NTP. Browser codes use the device clock, `/api/code` uses the app-server clock, and temporary links rely on sender and server time alignment.
 - Bypass caching for `/api/code`, `/api/share`, and `/api/share/*`. The routes also send `no-store` response headers.
@@ -260,7 +310,7 @@ Multiple app replicas can share the same Redis instance behind a load balancer. 
 - `otplib` for TOTP generation
 - `next-intl` for English and Simplified Chinese
 - Redis 7.4 for temporary links
-- Docker and Docker Compose
+- Docker and Docker Compose, with images built by GitHub Actions and published to GHCR
 
 ## Contributing
 
@@ -271,7 +321,9 @@ bun run lint
 bun run build
 ```
 
-Bug reports and feature requests are welcome through [GitHub Issues](https://github.com/Kadxy/OTP-share/issues).
+CI runs the linter and builds the amd64 and arm64 images for every pull request; images are published only from `main` and release tags.
+
+Bug reports and feature requests are welcome through [GitHub Issues](https://github.com/Kadxy/otp-share/issues).
 
 ## License
 
