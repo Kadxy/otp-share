@@ -321,7 +321,7 @@ bun run lint
 bun run build
 ```
 
-CI runs the linter and builds the amd64 and arm64 images for every pull request; images are published only from `main` and release tags.
+CI runs the linter and builds the amd64 and arm64 images for every pull request. Images are published only from `main` and release tags; each published image is then deployed with `compose.yaml` on amd64 and arm64 runners and smoke-tested.
 
 Bug reports and feature requests are welcome through [GitHub Issues](https://github.com/Kadxy/otp-share/issues).
 

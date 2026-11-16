@@ -321,7 +321,7 @@ bun run lint
 bun run build
 ```
 
-CI 会对每个 Pull Request 运行 lint 并构建 amd64 和 arm64 镜像；只有 `main` 分支和发布标签才会推送镜像。
+CI 会对每个 Pull Request 运行 lint 并构建 amd64 和 arm64 镜像。只有 `main` 分支和发布标签才会推送镜像；推送后，CI 会在 amd64 和 arm64 runner 上用 `compose.yaml` 部署新镜像并做冒烟测试。
 
 欢迎通过 [GitHub Issues](https://github.com/Kadxy/otp-share/issues) 报告问题或提出功能建议。
 
