@@ -1,13 +1,14 @@
 import { useState, useEffect } from 'react';
-import { authenticator } from 'otplib';
+import type { TOTPParams } from '@/components/TOTPCard/types';
+import { generateCurrentTOTPCode } from '@/lib/fast-totp';
 
-interface TOTPOptions {
-    period: number;
-    digits: number;
-    algorithm: string;
-}
+const DEFAULT_OPTIONS: TOTPParams = {
+    period: 30,
+    digits: 6,
+    algorithm: 'SHA1',
+};
 
-export function useTOTP(secret: string, options: TOTPOptions = { period: 30, digits: 6, algorithm: 'SHA1' }) {
+export function useTOTP(secret: string, options: TOTPParams = DEFAULT_OPTIONS) {
     const [token, setToken] = useState<string>('------');
     const [timeLeft, setTimeLeft] = useState<number>(0);
     const [progress, setProgress] = useState<number>(0);
@@ -16,55 +17,31 @@ export function useTOTP(secret: string, options: TOTPOptions = { period: 30, dig
     useEffect(() => {
         const cleanSecret = secret.replace(/\s/g, '').toUpperCase();
 
-        if (!cleanSecret) {
-            const resetState = () => {
-                setIsValid(false);
-                setToken('------');
-                setProgress(0);
-                setTimeLeft(0);
-            };
-            resetState();
+        if (!cleanSecret || !/^[A-Z2-7]+$/.test(cleanSecret)) {
+            setIsValid(false);
+            setToken('------');
+            setProgress(0);
+            setTimeLeft(0);
             return;
         }
 
-        try {
-            const GeneratorClass = Object.getPrototypeOf(authenticator).constructor;
+        const update = () => {
+            try {
+                const now = Date.now();
+                const res = generateCurrentTOTPCode(cleanSecret, options, now);
+                setToken(res.code);
+                setIsValid(true);
+                setTimeLeft(res.remainingSeconds);
+                setProgress((res.remainingSeconds / options.period) * 100);
+            } catch {
+                setIsValid(false);
+            }
+        };
 
-            const generator = new GeneratorClass({
-                ...authenticator.options,
-                step: options.period,
-                digits: options.digits,
-                // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                algorithm: options.algorithm.toLowerCase() as any
-            });
-
-            const update = () => {
-                try {
-                    const newToken = generator.generate(cleanSecret);
-                    setToken(newToken);
-                    setIsValid(true);
-
-                    const epoch = Math.floor(Date.now() / 1000);
-                    const step = options.period;
-                    const remaining = step - (epoch % step);
-
-                    setTimeLeft(remaining);
-                    setProgress((remaining / step) * 100);
-                } catch {
-                    setIsValid(false);
-                }
-            };
-
-            update();
-            const interval = setInterval(update, 100);
-            return () => clearInterval(interval);
-
-        } catch (e) {
-            console.error("TOTP Init Error:", e);
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setIsValid(false);
-        }
-    }, [secret, options.period, options.digits, options.algorithm]);
+        update();
+        const interval = window.setInterval(update, 100);
+        return () => window.clearInterval(interval);
+    }, [secret, options.period, options.digits, options.algorithm, options]);
 
     return { token, timeLeft, progress, isValid };
 }

@@ -1,6 +1,4 @@
-'use client';
-
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 
 export function HomeTagline() {
     const t = useTranslations('home');

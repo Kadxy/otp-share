@@ -1,6 +1,6 @@
 import { Settings2, QrCode, Share2 } from 'lucide-react';
 import clsx from 'clsx';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 
 export type PanelType = 'none' | 'qr' | 'settings' | 'share';
 

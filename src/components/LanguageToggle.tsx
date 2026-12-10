@@ -1,7 +1,4 @@
-'use client';
-
-import { useTranslations } from 'next-intl';
-import { useAppLocale } from '@/components/AppI18nProvider';
+import { useAppLocale, useTranslations } from '@/i18n/provider';
 import type { AppLocale } from '@/i18n/config';
 
 export function LanguageToggle() {

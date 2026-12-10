@@ -15,7 +15,7 @@ import {
     TimerReset,
 } from 'lucide-react';
 import clsx from 'clsx';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 import { TOTPParams } from '../types';
 import { generateShareCodesBase64 } from '@/lib/calculate-codes-client';
 import { buildPublicShareUrl } from '@/lib/share-url';

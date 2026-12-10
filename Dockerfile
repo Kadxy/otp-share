@@ -1,42 +1,33 @@
-FROM oven/bun:1.3.8-alpine AS dependencies
+FROM denoland/deno:2.9.9 AS builder
 
 WORKDIR /app
 
-COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
+COPY deno.json deno.lock ./
+RUN deno install --frozen
 
-FROM node:22-alpine AS builder
-
-WORKDIR /app
-
-ENV NEXT_TELEMETRY_DISABLED=1
-
-COPY --from=dependencies /app/node_modules ./node_modules
 COPY . .
+RUN deno task build:web
 
-RUN node node_modules/next/dist/bin/next build
-
-FROM node:22-alpine AS runner
+FROM denoland/deno:alpine-2.9.9 AS runner
 
 WORKDIR /app
 
-ENV NODE_ENV=production \
-    NEXT_TELEMETRY_DISABLED=1 \
-    HOSTNAME=0.0.0.0 \
-    PORT=3000
+ENV PORT=3000 \
+    HOSTNAME=0.0.0.0
 
-COPY --from=builder /app/public ./public
-RUN addgroup --system --gid 1001 nodejs \
-    && adduser --system --uid 1001 nextjs
+COPY --chown=deno:deno server/deno.json server/deno.lock ./server/
+COPY --chown=deno:deno messages ./messages
+COPY --chown=deno:deno server ./server
+COPY --chown=deno:deno src ./src
+COPY --from=builder --chown=deno:deno /app/dist ./dist
 
-COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+USER deno
 
-USER nextjs
+RUN deno install --frozen --config server/deno.json --entrypoint server/main.ts
 
 EXPOSE 3000
 
-HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
-    CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
+    CMD ["deno", "eval", "const r = await fetch('http://127.0.0.1:' + (Deno.env.get('PORT') ?? '3000') + '/'); Deno.exit(r.ok ? 0 : 1);"]
 
-CMD ["node", "server.js"]
+CMD ["deno", "run", "--config", "server/deno.json", "--cached-only", "--allow-net", "--allow-env", "--allow-read", "server/main.ts"]

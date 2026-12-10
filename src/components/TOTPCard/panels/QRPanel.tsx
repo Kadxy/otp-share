@@ -1,6 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react';
 import { ShieldCheck } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 
 export function QRPanel({ uri }: { uri: string }) {
     const t = useTranslations('qr');

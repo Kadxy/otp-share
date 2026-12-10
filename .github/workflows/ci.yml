@@ -20,16 +20,21 @@ permissions:
   contents: read
 
 jobs:
-  lint:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - run: bun install --frozen-lockfile
-      - run: bun run lint
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.9
+      - run: deno install --frozen
+      - run: deno task check
+      - run: deno task lint
+      - run: deno task test
+      - run: deno task build
 
   image:
-    needs: lint
+    needs: check
     uses: docker/github-builder/.github/workflows/build.yml@v1
     permissions:
       contents: read

@@ -1,5 +1,3 @@
-"use client";
-
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     AlertCircle,
@@ -15,8 +13,8 @@ import {
     X,
     XCircle,
 } from 'lucide-react';
-import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { Link } from '@/lib/router';
+import { useTranslations } from '@/i18n/provider';
 import { BrandMark } from '@/components/BrandMark';
 import { TokenDisplay } from '@/components/TOTPCard/TokenDisplay';
 

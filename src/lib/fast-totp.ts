@@ -1,4 +1,4 @@
-import type { Algorithm, Digits } from '@/components/TOTPCard/types';
+import type { Algorithm, Digits, TOTPParams } from '@/components/TOTPCard/types.ts';
 
 const BASE32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const BASE32_LOOKUP = new Int8Array(128).fill(-1);
@@ -627,4 +627,47 @@ export function calculateCodesBcd(input: BatchTotpInput): Uint8Array {
     }
 
     return out;
+}
+
+export interface CurrentTOTPCode {
+    code: string;
+    algorithm: Algorithm;
+    digits: Digits;
+    period: number;
+    remainingSeconds: number;
+    validFrom: string;
+    validUntil: string;
+}
+
+export function generateCurrentTOTPCode(
+    secret: string,
+    params: TOTPParams,
+    now = Date.now(),
+): CurrentTOTPCode {
+    const nowSeconds = Math.floor(now / 1000);
+    const validFromSeconds = Math.floor(nowSeconds / params.period) * params.period;
+    const validUntilSeconds = validFromSeconds + params.period;
+    const bcd = calculateCodesBcd({
+        secret,
+        period: params.period,
+        digits: params.digits,
+        algorithm: params.algorithm,
+        count: 1,
+        startTimestamp: validFromSeconds,
+    });
+
+    let code = '';
+    for (let i = 0; i < bcd.length; i += 1) {
+        code += String(bcd[i] >> 4) + String(bcd[i] & 0x0f);
+    }
+
+    return {
+        code,
+        algorithm: params.algorithm,
+        digits: params.digits,
+        period: params.period,
+        remainingSeconds: validUntilSeconds - nowSeconds,
+        validFrom: new Date(validFromSeconds * 1000).toISOString(),
+        validUntil: new Date(validUntilSeconds * 1000).toISOString(),
+    };
 }

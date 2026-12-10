@@ -20,10 +20,11 @@ English · [简体中文](README.zh-CN.md)
 - Supports SHA1, SHA256, and SHA512; 6- or 8-digit codes; and 15-, 30-, or 60-second periods.
 - Automatically parses pasted `otpauth://totp/...` URIs (importing secret and parameters while discarding account labels/issuers).
 - Creates `otpauth://` QR codes for authenticator apps.
-- Offers client-only setup links and Redis-backed temporary code links (1 hour, 12 hours, 24 hours, or 7 days) with on-demand reads, optional early revocation, and plain-text / JSON access for scripts and automation.
+- Offers client-only setup links and temporary code links (1 hour, 12 hours, 24 hours, or 7 days) with on-demand reads, optional early revocation, and plain-text / JSON access for scripts and automation.
+- Works out of the box with a built-in 128 MB TTL in-memory store, or optionally connects to Redis (`OTP2` binary + `GETRANGE`) to preserve links across app restarts and share state across multiple replicas.
 - Returns the current code from `/api/code` as JSON or plain text.
 - Includes English and Simplified Chinese interfaces, plus light and dark themes.
-- Publishes prebuilt `linux/amd64` and `linux/arm64` images to GHCR; a single Compose file deploys the app with an ephemeral Redis.
+- Publishes prebuilt `linux/amd64` and `linux/arm64` Docker images (~107 MB) to GHCR, supports one-command single-container deployment or Docker Compose with Redis, and compiles to a single standalone executable via `deno compile`.
 
 ## Access Modes
 
@@ -39,7 +40,23 @@ These modes are not interchangeable. A setup link protects the secret from the a
 
 ## Quick Start
 
-Requirements: Docker with the Compose plugin (`docker compose`).
+### Option 1: Single container (zero Redis)
+
+For personal self-hosting or demos, OTP Share needs no external database or Compose file—temporary links use the built-in 128 MB TTL in-memory store automatically when `REDIS_URL` is unset:
+
+```bash
+docker run -d \
+  --name otp-share \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  ghcr.io/kadxy/otp-share:latest
+```
+
+Open [http://localhost:3000](http://localhost:3000). Note that restarting the container clears in-memory temporary links.
+
+### Option 2: Docker Compose with Redis (recommended for production)
+
+Requirements: Docker with the Compose plugin (`docker compose`). Running with Redis keeps active temporary links across app upgrades/restarts and supports multiple app replicas.
 
 ```bash
 mkdir otp-share && cd otp-share
@@ -133,12 +150,12 @@ Temporary links are created entirely from the browser:
 
 1. A Web Worker in the sender's browser calculates all codes for the selected window and packs them into compact BCD bytes (3 bytes per 6-digit code, 4 bytes per 8-digit code).
 2. Only the Base64-encoded BCD codes and timing metadata are sent to `POST /api/share` (never the TOTP secret).
-3. Redis stores a single compact binary key (`OTP2` header + BCD codes) under a random seven-character ID with a TTL, and reads codes on demand in O(1) via `GETRANGE`.
+3. The backend stores a single compact binary entry (`OTP2` header + BCD codes) under a random seven-character ID with a TTL—either in the built-in 128 MB in-memory store (when `REDIS_URL` is unset) or in Redis using O(1) `GETRANGE` reads (when `REDIS_URL` is set).
 4. The recipient opens `/s/<id>` (or fetches via API) and receives the current code matching the server clock.
 
 The UI offers 1-hour, 12-hour, 24-hour, and 7-day windows (`1h`, `12h`, `24h`, `7d`). **Burn after reading** is enabled by default; when disabled (reusable link), **Allow early revoke** becomes available as an opt-in switch (off by default).
 
-- **Burn-after-reading links**: the first successful API read atomically deletes the Redis payload and returns `max(10, ceil(180 / period))` upcoming codes (10 codes for 30s/60s, 12 codes for 15s) so the code will not expire mid-login. The web page warns before refresh or tab close while the received window is still active. Later requests receive `410 Gone` (`SHARE_BURNED`). Normal HTML `GET /s/<id>` requests (including link-preview crawlers sending `Accept: */*`) never consume the link.
+- **Burn-after-reading links**: the first successful API read atomically deletes the stored payload and returns `max(10, ceil(180 / period))` upcoming codes (10 codes for 30s/60s, 12 codes for 15s) so the code will not expire mid-login. The web page warns before refresh or tab close while the received window is still active. Later requests receive `410 Gone` (`SHARE_BURNED`). Normal HTML `GET`/`HEAD /s/<id>` requests (including link-preview crawlers sending `Accept: */*`) never consume the link.
 - **Reusable links**: reads return only the current code plus the next period on demand, and the web page silently refreshes before the local buffer ends.
 - **Early revocation**: optional for reusable links (off by default). When enabled, anyone holding the share ID can revoke it early via the `/s/<id>` confirmation dialog or `DELETE /api/share/<id>` (also `DELETE /s/<id>`). Once revoked, subsequent reads return `410 Gone` (`SHARE_REVOKED`). If disabled (or for burn-after-reading links), `DELETE` returns `403 Forbidden` (`SHARE_REVOKE_DISABLED`).
 
@@ -160,7 +177,7 @@ curl -sS -X DELETE 'http://localhost:3000/s/<id>'
 
 For reusable links, plain text returns the single current code ending with a newline; for burn-after-reading links, plain text returns the 10–12 upcoming codes (one per line, current code first) and immediately burns the link. Plain-text responses include `X-OTP-Remaining-Seconds`, `X-OTP-Valid-From`, `X-OTP-Valid-Until`, `X-OTP-Period`, `X-OTP-Count`, `X-OTP-Burn-After-Reading`, `X-OTP-Allow-Revoke`, and `X-OTP-Expires-At` headers.
 
-Temporary links are bearer credentials: anyone who has the URL can open them (and revoke them if early revocation is enabled). Generated codes are stored unencrypted in Redis memory; the underlying TOTP secret is never stored.
+Temporary links are bearer credentials: anyone who has the URL can open them (and revoke them if early revocation is enabled). Generated codes are stored unencrypted in server or Redis memory; the underlying TOTP secret is never stored.
 
 ## Direct Code API
 
@@ -230,17 +247,44 @@ The endpoint is intended for server-to-server, command-line, and same-origin use
 
 Requirements:
 
-- Bun 1.3.8 or newer
-- Redis only if you need to create or open temporary links
+- [Deno 2](https://deno.com/) (2.9.9 or newer)
+- Redis is optional (only needed if you want to test the Redis backend instead of the built-in in-memory store)
 
-Install dependencies and start the app:
+Install dependencies:
 
 ```bash
-bun install
-bun run dev
+deno install
 ```
 
-The browser generator, setup links, QR generation, and `/api/code` work without Redis. To test temporary links, run a local Redis instance in another terminal or container. For example:
+Run in development mode with Vite HMR (two terminals):
+
+```bash
+# Terminal 1: Deno API & share server (port 3002, auto-reload)
+deno task dev:api
+
+# Terminal 2: Vite frontend dev server (port 3000, proxies /api, /s, /view to :3002)
+deno task dev:web
+```
+
+Or build and run the unified production server directly on port `3000`:
+
+```bash
+deno task build
+deno task start
+```
+
+### Standalone Binary
+
+Compile the entire frontend and backend into a single self-contained executable (`build/otp-share`, ~72 MB, no Node/Deno/Redis installation required to run):
+
+```bash
+deno task compile
+./build/otp-share
+```
+
+### Testing with Local Redis (optional)
+
+Temporary links work out of the box using the built-in memory store. To test the Redis backend locally:
 
 ```bash
 docker run --rm -d \
@@ -248,26 +292,24 @@ docker run --rm -d \
   -p 127.0.0.1:6379:6379 \
   redis:7.4-alpine \
   redis-server --save "" --appendonly no
+
+REDIS_URL=redis://127.0.0.1:6379 deno task start
 ```
 
-The default Redis URL is `redis://127.0.0.1:6379`. Copy `.env.example` to `.env.local` only when you need to override it.
+Remove the example development Redis container when done:
 
 ```bash
-cp .env.example .env.local
+docker rm -f otp-share-dev-redis
 ```
 
 Development commands:
 
 ```bash
-bun run dev
-bun run lint
-bun run build
-```
-
-Remove the example development Redis container with:
-
-```bash
-docker rm -f otp-share-dev-redis
+deno task check    # Type-check server (Deno) and frontend (TypeScript)
+deno task lint     # Lint src/ and server/
+deno task test     # Run RFC 6238 & HTTP E2E tests
+deno task build    # Build Vite production bundle into dist/
+deno task compile  # Build standalone binary into build/otp-share
 ```
 
 ## Configuration
@@ -279,13 +321,15 @@ Compose variables can be set in the shell or in a `.env` file next to `compose.y
 | `PORT` | `3000` | Host port for the app. Use `127.0.0.1:3000` to accept connections only from the local machine, such as a reverse proxy on the same host |
 | `OTP_SHARE_TAG` | `latest` | Image tag of `ghcr.io/kadxy/otp-share` |
 
-The application itself reads one variable:
+Runtime environment variables read by the server:
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `REDIS_URL` | `redis://127.0.0.1:6379` | Redis connection used only by temporary links; Compose sets it to `redis://redis:6379` |
+| `PORT` | `3000` | Listening port for the HTTP server |
+| `HOSTNAME` | `0.0.0.0` | Listening bind address |
+| `REDIS_URL` | *(unset)* | Optional Redis connection URL for temporary links. When unset or empty, the server uses its built-in 128 MB in-memory TTL store; `compose.yaml` sets `redis://redis:6379` |
 
-To run the image without the provided Compose file, point `REDIS_URL` at a reachable Redis instance if temporary links are required:
+To run the image with an external Redis instance without `compose.yaml`:
 
 ```bash
 docker run -d -p 3000:3000 \
@@ -295,16 +339,24 @@ docker run -d -p 3000:3000 \
 
 ## Storage Behavior
 
-The provided Redis service is intentionally ephemeral:
+OTP Share supports two storage modes for temporary links, selected automatically via `REDIS_URL`:
+
+### Built-in in-memory store (default when `REDIS_URL` is unset)
+
+- Zero external dependencies; ideal for single-container deployments, demos, or standalone binaries.
+- Uses the same compact `OTP2` binary layout capped at 128 MB, evicting the shortest-TTL entries first when the cap is reached.
+- All active temporary links are cleared when the process restarts, and state is not shared across multiple replicas.
+
+### Redis mode (when `REDIS_URL` is set, including `compose.yaml`)
+
+The provided Redis service in `compose.yaml` is intentionally ephemeral:
 
 - RDB snapshots and AOF are disabled.
 - `/data` is mounted as a 16 MB `tmpfs` rather than a disk-backed volume, so no anonymous volumes are left behind.
 - Redis `maxmemory` is set to 128 MB. This is a Redis dataset limit, not a container or process memory limit.
 - The `volatile-ttl` eviction policy may remove active links before their configured TTL when Redis is under memory pressure.
 
-Restarting only the app container preserves active links. Restarting, replacing, or removing the Redis container removes all links. This deployment is designed for disposable sharing, not durable storage or high availability.
-
-Multiple app replicas can share the same Redis instance behind a load balancer. The included Redis service itself is not replicated or configured for failover.
+Restarting only the app container preserves active links. Restarting, replacing, or removing the Redis container removes all links. Multiple app replicas can share the same Redis instance behind a load balancer. This deployment is designed for disposable sharing, not durable storage or high availability.
 
 ## Production and Reverse Proxy Checklist
 
@@ -321,26 +373,26 @@ Multiple app replicas can share the same Redis instance behind a load balancer. 
 
 ## Tech Stack
 
-- [Next.js 16](https://nextjs.org/) App Router
-- React 19 and TypeScript
-- Bun 1.3.8 for package management and local development
-- Node.js 22 in the production container
+- [Deno 2](https://deno.com/) (`Deno.serve` + `URLPattern`) runtime, test runner, linter, and `deno compile` single-binary bundler
+- [Vite 6](https://vite.dev/), React 19, and TypeScript
 - Tailwind CSS 4
-- `otplib` for TOTP generation
-- `next-intl` for English and Simplified Chinese
-- Redis 7.4 for temporary links
-- Docker and Docker Compose, with images built by GitHub Actions and published to GHCR
+- Zero-dependency RFC 6238 TOTP implementation (`fast-totp.ts`, shared between browser Web Worker and `/api/code`)
+- Lightweight built-in i18n for English and Simplified Chinese
+- Dual temporary-link store: built-in 128 MB TTL in-memory store (default) + optional Redis 7.4 (`OTP2` binary + `GETRANGE`)
+- Multi-stage Docker Alpine image (`denoland/deno:alpine`) built by GitHub Actions and published to GHCR
 
 ## Contributing
 
 Before opening a pull request, run:
 
 ```bash
-bun run lint
-bun run build
+deno task check
+deno task lint
+deno task test
+deno task build
 ```
 
-CI runs the linter and builds the amd64 and arm64 images for every pull request. Images are published only from `main` and release tags; each published image is then deployed with `compose.yaml` on amd64 and arm64 runners and smoke-tested.
+CI runs type-checking, linting, unit/E2E tests, and builds the amd64 and arm64 images for every pull request. Images are published only from `main` and release tags; each published image is then deployed with `compose.yaml` on amd64 and arm64 runners and smoke-tested.
 
 Bug reports and feature requests are welcome through [GitHub Issues](https://github.com/Kadxy/otp-share/issues).
 

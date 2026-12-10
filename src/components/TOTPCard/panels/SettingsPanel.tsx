@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 import {
     ALLOWED_ALGOS,
     ALLOWED_DIGITS,

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta id="theme-color" name="theme-color" content="#f7f8fc" />
+    <title>OTP Share</title>
+    <meta name="description" content="Generate 2FA tokens in your browser. Share temporary access links without revealing your secret key." />
+    <!--OTP_SHARE_HEAD-->
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.ico" sizes="64x64" type="image/x-icon" />
+    <style>
+      html, body { background-color: #f7f8fc; }
+      html[data-theme='dark'], html[data-theme='dark'] body { background-color: #090b12; }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme='light']), html:not([data-theme='light']) body { background-color: #090b12; }
+      }
+    </style>
+  </head>
+  <body class="antialiased">
+    <div id="root"></div>
+    <!--OTP_SHARE_NOSCRIPT-->
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

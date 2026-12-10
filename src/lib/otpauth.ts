@@ -6,7 +6,7 @@ import {
     type Digits,
     type Period,
     type TOTPParams,
-} from '@/components/TOTPCard/types';
+} from '@/components/TOTPCard/types.ts';
 
 const DEFAULT_PARAMS: TOTPParams = {
     algorithm: 'SHA1',

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { Check, KeyRound } from 'lucide-react';
 import clsx from 'clsx';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 
 interface Props {
     token: string;
@@ -13,11 +13,11 @@ interface Props {
 export function TokenDisplay({ token, progress, timeLeft, isValid }: Props) {
     const t = useTranslations('generator.token');
     const [copied, setCopied] = useState(false);
-    const timerRef = useRef<NodeJS.Timeout | null>(null);
+    const timerRef = useRef<number | null>(null);
 
     useEffect(() => {
         return () => {
-            if (timerRef.current) clearTimeout(timerRef.current);
+            if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         };
     }, []);
 
@@ -30,9 +30,9 @@ export function TokenDisplay({ token, progress, timeLeft, isValid }: Props) {
             return;
         }
 
-        if (timerRef.current) clearTimeout(timerRef.current);
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current);
         setCopied(true);
-        timerRef.current = setTimeout(() => {
+        timerRef.current = window.setTimeout(() => {
             setCopied(false);
             timerRef.current = null;
         }, 1200);

@@ -1,7 +1,5 @@
-"use client";
-
-import React, { useState, useEffect, useMemo } from 'react';
-import { useTranslations } from 'next-intl';
+import { useState, useEffect, useMemo } from 'react';
+import { useTranslations } from '@/i18n/provider';
 import { useTOTP } from '@/hooks/useTOTP';
 import { TOTPParams } from './types';
 import { InputSection } from './InputSection';

@@ -1,5 +1,5 @@
 import { ClipboardPaste } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useTranslations } from '@/i18n/provider';
 
 interface Props {
     secret: string;

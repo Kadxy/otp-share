@@ -1,4 +1,4 @@
-import type { Digits } from '@/components/TOTPCard/types';
+import type { Digits } from '@/components/TOTPCard/types.ts';
 
 // Extreme worst case: 7d (604,800s) / 15s period = 40,320 codes.
 // At 8 digits (4 BCD bytes/code) = 161,280 raw bytes -> 215,040 Base64 bytes
@@ -49,10 +49,6 @@ export function validateBcdBytes(bytes: Uint8Array, digits: Digits): boolean {
 }
 
 export function uint8ArrayToBase64(bytes: Uint8Array): string {
-    if (typeof Buffer !== 'undefined') {
-        return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-    }
-
     const chunkSize = 0x8000;
     const chunks: string[] = [];
     for (let offset = 0; offset < bytes.length; offset += chunkSize) {
@@ -72,11 +68,6 @@ const STRICT_BASE64_PATTERN = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za
 export function base64ToUint8Array(encoded: string): Uint8Array | null {
     if (encoded.length === 0 || encoded.length % 4 !== 0 || !STRICT_BASE64_PATTERN.test(encoded)) {
         return null;
-    }
-
-    if (typeof Buffer !== 'undefined') {
-        const buf = Buffer.from(encoded, 'base64');
-        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
     }
 
     try {

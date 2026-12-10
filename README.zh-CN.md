@@ -20,10 +20,11 @@
 - 支持 SHA1、SHA256、SHA512 算法，6 位或 8 位验证码，以及 15、30、60 秒周期。
 - 支持粘贴 `otpauth://totp/...` 链接自动识别并导入密钥与参数（自动丢弃邮箱/发行方标签以保护隐私）。
 - 为身份验证器 App 生成 `otpauth://` 二维码。
-- 提供纯客户端的配置链接，以及基于 Redis 的临时验证码链接（1 小时、12 小时、24 小时或 7 天），支持按需读取、可选提前撤销以及纯文本/JSON 访问。
+- 提供纯客户端的配置链接，以及临时验证码链接（1 小时、12 小时、24 小时或 7 天），支持按需读取、可选提前撤销以及纯文本/JSON 访问。
+- 开箱内置 128 MB TTL 内存存储（无需部署 Redis），也支持通过 `REDIS_URL` 接入 Redis（`OTP2` 二进制 + `GETRANGE`）以在应用重启后保留链接并支持多副本共享。
 - 通过 `/api/code` 以 JSON 或纯文本返回当前验证码。
 - 提供英文和简体中文界面，支持浅色与深色主题。
-- 在 GHCR 发布预构建的 `linux/amd64` 与 `linux/arm64` 镜像，一个 Compose 文件即可连同临时 Redis 一起部署。
+- 在 GHCR 发布预构建的 `linux/amd64` 与 `linux/arm64` 镜像（约 107 MB），支持单容器零依赖一键启动、Docker Compose 搭配 Redis 部署，以及通过 `deno compile` 编译为单文件可执行程序。
 
 ## 访问模式
 
@@ -39,7 +40,23 @@ OTP Share 有意提供三种信任边界不同的模式：
 
 ## 快速开始
 
-环境要求：安装了 Compose 插件（`docker compose`）的 Docker。
+### 方式一：单容器启动（零 Redis）
+
+个人自托管或演示站点无需任何外部数据库和 Compose 文件——未设置 `REDIS_URL` 时，临时链接自动使用内置 128 MB TTL 内存存储：
+
+```bash
+docker run -d \
+  --name otp-share \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  ghcr.io/kadxy/otp-share:latest
+```
+
+打开 [http://localhost:3000](http://localhost:3000) 即可。注意：重启容器会清空内存中的临时链接。
+
+### 方式二：Docker Compose + Redis（推荐用于生产环境）
+
+环境要求：安装了 Compose 插件（`docker compose`）的 Docker。搭配 Redis 可以在应用升级/重启时保留有效临时链接，并支持多副本共享。
 
 ```bash
 mkdir otp-share && cd otp-share
@@ -133,12 +150,12 @@ URL fragment 不会出现在 HTTP 请求或 HTTP `Referer` 头中，但接收方
 
 1. 发送方浏览器通过 Web Worker 计算所选时间窗口内的全部验证码，并打包为紧凑 BCD 字节（6 位码占 3 字节，8 位码占 4 字节）。
 2. 仅将 Base64 编码后的验证码与时间元数据发送到 `POST /api/share`（绝不上传 TOTP 密钥）。
-3. Redis 以随机七位 ID 存为单条二进制 Key（`OTP2` 固定头 + BCD 码体）并设置 TTL，读取时通过 `GETRANGE` 实现 O(1) 按需切片。
+3. 服务端以随机七位 ID 存为单条紧凑二进制记录（`OTP2` 固定头 + BCD 码体）并设置 TTL——未配置 `REDIS_URL` 时存入内置 128 MB 内存存储，配置了 `REDIS_URL` 时存入 Redis 并通过 `GETRANGE` 实现 O(1) 按需切片。
 4. 接收方打开 `/s/<id>`（或通过 API 获取），拿到与服务器当前时间对应的验证码。
 
 界面提供 1 小时、12 小时、24 小时与 7 天四种有效期（API 参数值 `1h`、`12h`、`24h`、`7d`），默认开启**阅后即焚**；关闭阅后即焚（可重复使用链接）时，**允许提前撤销**变为可选项（默认关闭）。
 
-- **阅后即焚链接**：首次成功调用读取接口时会原子性地删除 Redis 数据，并返回 `max(10, ceil(180 / period))` 个连续验证码（30s/60s 为 10 个，15s 为 12 个），避免刚拿到验证码就到期；有效窗口未结束前刷新或关闭网页会触发浏览器离开确认提示。后续请求返回 `410 Gone`（`SHARE_BURNED`）。普通 HTML 访问 `/s/<id>`（包括携带 `Accept: */*` 的链接预览爬虫）不会消耗链接。
+- **阅后即焚链接**：首次成功调用读取接口时会原子性地删除存储的数据，并返回 `max(10, ceil(180 / period))` 个连续验证码（30s/60s 为 10 个，15s 为 12 个），避免刚拿到验证码就到期；有效窗口未结束前刷新或关闭网页会触发浏览器离开确认提示。后续请求返回 `410 Gone`（`SHARE_BURNED`）。普通 HTML `GET`/`HEAD /s/<id>` 访问（包括携带 `Accept: */*` 的链接预览爬虫）不会消耗链接。
 - **可重复使用链接**：每次按需仅返回当前码与下一周期码，网页端会在本地缓冲耗尽前自动静默刷新。
 - **提前撤销**：可重复使用链接的可选功能（默认关闭）。开启后，持有分享 ID 的人可通过 `/s/<id>` 页面确认弹窗，或发送 `DELETE /api/share/<id>`（同样支持 `DELETE /s/<id>`）提前使其失效；撤销后读取返回 `410 Gone`（`SHARE_REVOKED`）。若未开启（或为阅后即焚链接），`DELETE` 返回 `403 Forbidden`（`SHARE_REVOKE_DISABLED`）。
 
@@ -160,7 +177,7 @@ curl -sS -X DELETE 'http://localhost:3000/s/<id>'
 
 对于可重复使用链接，纯文本模式只返回当前单个验证码并换行；对于阅后即焚链接，纯文本模式每行返回一个验证码（共 10~12 个，第一行为当前码）并立即销毁链接。纯文本响应附带 `X-OTP-Remaining-Seconds`、`X-OTP-Valid-From`、`X-OTP-Valid-Until`、`X-OTP-Period`、`X-OTP-Count`、`X-OTP-Burn-After-Reading`、`X-OTP-Allow-Revoke` 和 `X-OTP-Expires-At` 响应头。
 
-临时链接属于持有者凭据（bearer credential）：任何拿到 URL 的人都能打开（若开启提前撤销也可撤销）。生成的验证码以明文 BCD 形式存放在 Redis 内存中；底层的 TOTP 密钥绝不会被存储。
+临时链接属于持有者凭据（bearer credential）：任何拿到 URL 的人都能打开（若开启提前撤销也可撤销）。生成的验证码以明文 BCD 形式存放在服务端或 Redis 内存中；底层的 TOTP 密钥绝不会被存储。
 
 ## 验证码 API
 
@@ -230,17 +247,44 @@ curl 'http://localhost:3000/api/code?secret=JBSWY3DPEHPK3PXP&format=text'
 
 环境要求：
 
-- Bun 1.3.8 或更高版本
-- 只有在需要创建或打开临时链接时才需要 Redis
+- [Deno 2](https://deno.com/)（2.9.9 或更高版本）
+- Redis 为可选项（仅在需要测试 Redis 存储后端时才需要）
 
-安装依赖并启动：
+安装依赖：
 
 ```bash
-bun install
-bun run dev
+deno install
 ```
 
-浏览器端生成器、配置链接、二维码生成和 `/api/code` 都不依赖 Redis。如需测试临时链接，可以在另一个终端或容器中启动本地 Redis，例如：
+开发模式启动（带 Vite 热更新，开两个终端）：
+
+```bash
+# 终端 1：Deno 后端 API 与分享服务（端口 3002，保存自动重载）
+deno task dev:api
+
+# 终端 2：Vite 前端开发服务器（端口 3000，自动代理 /api、/s、/view 到 :3002）
+deno task dev:web
+```
+
+或者直接构建并以生产模式单进程启动在 `3000` 端口：
+
+```bash
+deno task build
+deno task start
+```
+
+### 编译为单文件可执行程序
+
+将前端静态资源与后端服务打包为一个自包含可执行文件（`build/otp-share`，约 72 MB，运行时无需安装 Node、Deno 或 Redis）：
+
+```bash
+deno task compile
+./build/otp-share
+```
+
+### 搭配本地 Redis 测试（可选）
+
+临时链接默认直接走内置内存存储；如需测试 Redis 后端，可启动一个本地容器并通过 `REDIS_URL` 指定：
 
 ```bash
 docker run --rm -d \
@@ -248,26 +292,24 @@ docker run --rm -d \
   -p 127.0.0.1:6379:6379 \
   redis:7.4-alpine \
   redis-server --save "" --appendonly no
+
+REDIS_URL=redis://127.0.0.1:6379 deno task start
 ```
 
-默认的 Redis 地址是 `redis://127.0.0.1:6379`。只有需要修改时，才需要把 `.env.example` 复制为 `.env.local`：
-
-```bash
-cp .env.example .env.local
-```
-
-开发命令：
-
-```bash
-bun run dev
-bun run lint
-bun run build
-```
-
-用完后可以这样删除示例中的开发 Redis 容器：
+用完后删除示例 Redis 容器：
 
 ```bash
 docker rm -f otp-share-dev-redis
+```
+
+常用开发命令：
+
+```bash
+deno task check    # 类型检查（服务端 Deno + 前端 TypeScript）
+deno task lint     # 代码规范检查（src/ 与 server/）
+deno task test     # 运行 RFC 6238 与 HTTP 端到端测试
+deno task build    # 构建 Vite 前端生产产物到 dist/
+deno task compile  # 编译单文件二进制到 build/otp-share
 ```
 
 ## 配置
@@ -279,13 +321,15 @@ Compose 变量可以在 shell 中设置，也可以写在 `compose.yaml` 同目�
 | `PORT` | `3000` | 应用在宿主机上的端口。设为 `127.0.0.1:3000` 则只接受本机连接，适合反向代理与应用部署在同一台主机的情况 |
 | `OTP_SHARE_TAG` | `latest` | `ghcr.io/kadxy/otp-share` 的镜像标签 |
 
-应用本身只读取一个变量：
+应用服务端读取的环境变量：
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `REDIS_URL` | `redis://127.0.0.1:6379` | 仅供临时链接使用的 Redis 连接地址；Compose 中已设为 `redis://redis:6379` |
+| `PORT` | `3000` | HTTP 服务监听端口 |
+| `HOSTNAME` | `0.0.0.0` | HTTP 服务绑定地址 |
+| `REDIS_URL` | *（未设置）* | 可选的 Redis 连接地址。未设置或为空时自动使用内置 128 MB 内存存储；`compose.yaml` 中已设为 `redis://redis:6379` |
 
-如果不使用提供的 Compose 文件直接运行镜像，且需要临时链接功能，请把 `REDIS_URL` 指向一个可访问的 Redis 实例：
+如果不使用 `compose.yaml`，但希望接入外部 Redis：
 
 ```bash
 docker run -d -p 3000:3000 \
@@ -295,16 +339,24 @@ docker run -d -p 3000:3000 \
 
 ## 存储行为
 
-自带的 Redis 服务被刻意设计为临时存储：
+临时链接支持两种存储模式，根据 `REDIS_URL` 自动切换：
+
+### 内置内存模式（未设置 `REDIS_URL` 时默认启用）
+
+- 零外部依赖，适合单容器、演示站或单文件二进制部署。
+- 采用与 Redis 相同的紧凑 `OTP2` 二进制格式，内存上限为 128 MB，超限时优先淘汰最快过期的记录。
+- 进程重启会清空所有有效临时链接，且状态不在多副本间共享。
+
+### Redis 模式（设置 `REDIS_URL` 时启用，含 `compose.yaml`）
+
+`compose.yaml` 自带的 Redis 服务被刻意设计为临时存储：
 
 - 关闭了 RDB 快照和 AOF。
 - `/data` 挂载为 16 MB 的 `tmpfs` 而不是磁盘卷，因此不会遗留匿名卷。
 - Redis 的 `maxmemory` 设为 128 MB。这是 Redis 数据集的上限，而不是容器或进程的内存限制。
 - 在内存紧张时，`volatile-ttl` 淘汰策略可能会在 TTL 到期前移除仍然有效的链接。
 
-只重启应用容器不会影响有效链接；重启、替换或删除 Redis 容器则会清空所有链接。这套部署面向用完即弃的分享场景，不提供持久化存储或高可用。
-
-多个应用副本可以在负载均衡后共享同一个 Redis 实例。自带的 Redis 服务本身没有配置副本或故障转移。
+只重启应用容器不会影响有效链接；重启、替换或删除 Redis 容器则会清空所有链接。多个应用副本可以在负载均衡后共享同一个 Redis 实例。这套部署面向用完即弃的分享场景，不提供持久化存储或高可用。
 
 ## 生产环境与反向代理检查清单
 
@@ -321,26 +373,26 @@ docker run -d -p 3000:3000 \
 
 ## 技术栈
 
-- [Next.js 16](https://nextjs.org/) App Router
-- React 19 与 TypeScript
-- Bun 1.3.8，用于包管理和本地开发
-- 生产容器使用 Node.js 22
+- [Deno 2](https://deno.com/)（`Deno.serve` + `URLPattern`）运行时、测试运行器、Linter 与 `deno compile` 单二进制打包
+- [Vite 6](https://vite.dev/)、React 19 与 TypeScript
 - Tailwind CSS 4
-- `otplib`，用于生成 TOTP
-- `next-intl`，提供英文和简体中文
-- Redis 7.4，用于临时链接
-- Docker 与 Docker Compose，镜像由 GitHub Actions 构建并发布到 GHCR
+- 零依赖 RFC 6238 TOTP 实现（`fast-totp.ts`，浏览器 Web Worker 与 `/api/code` 共用）
+- 轻量内置中英文国际化
+- 双模式临时链接存储：内置 128 MB TTL 内存存储（默认）+ 可选 Redis 7.4（`OTP2` 二进制 + `GETRANGE`）
+- 多阶段 Alpine Docker 镜像（`denoland/deno:alpine`），由 GitHub Actions 构建并发布到 GHCR
 
 ## 参与贡献
 
 提交 Pull Request 前，请先运行：
 
 ```bash
-bun run lint
-bun run build
+deno task check
+deno task lint
+deno task test
+deno task build
 ```
 
-CI 会对每个 Pull Request 运行 lint 并构建 amd64 和 arm64 镜像。只有 `main` 分支和发布标签才会推送镜像；推送后，CI 会在 amd64 和 arm64 runner 上用 `compose.yaml` 部署新镜像并做冒烟测试。
+CI 会对每个 Pull Request 运行类型检查、lint、单测/端到端测试并构建 amd64 和 arm64 镜像。只有 `main` 分支和发布标签才会推送镜像；推送后，CI 会在 amd64 和 arm64 runner 上用 `compose.yaml` 部署新镜像并做冒烟测试。
 
 欢迎通过 [GitHub Issues](https://github.com/Kadxy/otp-share/issues) 报告问题或提出功能建议。
 

@@ -1,0 +1,45 @@
+{
+  "nodeModulesDir": "auto",
+  "tasks": {
+    "dev:api": "PORT=3002 deno run --config server/deno.json --watch --allow-net --allow-env --allow-read server/main.ts",
+    "dev:web": "deno run -A npm:vite",
+    "build:web": "deno run -A npm:vite build",
+    "build": "deno task build:web",
+    "start": "deno run --config server/deno.json --allow-net --allow-env --allow-read server/main.ts",
+    "compile": "deno task build:web && deno compile --config server/deno.json --allow-net --allow-env --allow-read --include dist --output build/otp-share server/main.ts",
+    "test": "deno test --config server/deno.json --allow-net --allow-env --allow-read server/app_test.ts",
+    "check": "deno check --config server/deno.json server/main.ts && deno run -A npm:typescript/tsc --noEmit",
+    "lint": "deno lint src server"
+  },
+  "imports": {
+    "@/": "./src/",
+    "@tailwindcss/vite": "npm:@tailwindcss/vite@^4.1.18",
+    "@types/react": "npm:@types/react@^19.2.0",
+    "@types/react-dom": "npm:@types/react-dom@^19.2.0",
+    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@^4.4.1",
+    "clsx": "npm:clsx@^2.1.1",
+    "lucide-react": "npm:lucide-react@^0.555.0",
+    "nanoid": "npm:nanoid@^5.1.6",
+    "qrcode.react": "npm:qrcode.react@^4.2.0",
+    "react": "npm:react@^19.2.0",
+    "react-dom": "npm:react-dom@^19.2.0",
+    "redis": "npm:redis@^5.8.2",
+    "tailwindcss": "npm:tailwindcss@^4.1.18",
+    "typescript": "npm:typescript@^5.8.3",
+    "vite": "npm:vite@^6.3.5"
+  },
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "lib": ["deno.ns", "dom", "dom.iterable", "esnext"],
+    "strict": true
+  },
+  "lint": {
+    "exclude": ["dist", "build", "node_modules"],
+    "rules": {
+      "tags": ["recommended"],
+      "exclude": ["no-window", "no-window-prefix"]
+    }
+  },
+  "exclude": ["dist", "build", "node_modules"]
+}
