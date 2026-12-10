@@ -21,9 +21,18 @@
   "generator": {
     "input": {
       "label": "Setup key",
-      "placeholder": "Enter setup key",
+      "placeholder": "Enter setup key or otpauth:// URI",
       "paste": "Paste setup key",
-      "invalidFormat": "Setup keys use A–Z and 2–7."
+      "invalidFormat": "Setup keys use A–Z and 2–7.",
+      "otpauthErrors": {
+        "hotp_unsupported": "HOTP links are not supported; only TOTP is supported.",
+        "invalid_uri": "Invalid otpauth URI.",
+        "missing_secret": "The otpauth URI is missing a secret.",
+        "invalid_secret": "The otpauth URI contains an invalid secret.",
+        "unsupported_algorithm": "Unsupported algorithm (use SHA1, SHA256, or SHA512).",
+        "unsupported_digits": "Unsupported digits (use 6 or 8).",
+        "unsupported_period": "Unsupported period (use 15, 30, or 60 seconds)."
+      }
     },
     "token": {
       "copyWithValue": "Copy one-time code {token}",
@@ -68,17 +77,24 @@
       "back": "Back to share options",
       "title": "Temporary link",
       "expiresAfter": "Expires after",
-      "expiryHours": "{hours}h",
+      "expiryHours": "{hours, plural, one {# hour} other {# hours}}",
+      "expiryDays": "{days, plural, one {# day} other {# days}}",
       "burnTitle": "Burn after reading",
+      "allowRevokeTitle": "Allow early revoke",
       "create": "Create temporary link",
       "creating": "Creating link…",
       "createFailed": "Could not create link. Try again."
     },
     "result": {
       "title": "Link ready",
-      "linkLabel": "Temporary share link",
-      "copy": "Copy temporary share link",
-      "copied": "Temporary share link copied",
+      "modeWeb": "Web",
+      "modeText": "Plain text",
+      "linkLabel": "Web share link",
+      "textLinkLabel": "Plain-text link",
+      "copy": "Copy web link",
+      "copied": "Web link copied",
+      "copyText": "Copy plain-text link",
+      "copiedText": "Plain-text link copied",
       "createAnother": "Create another"
     }
   },
@@ -93,6 +109,10 @@
       "burned": {
         "title": "Link already opened",
         "description": "This one-time link has already been viewed."
+      },
+      "revoked": {
+        "title": "Link revoked",
+        "description": "This temporary share was revoked and is no longer active."
       },
       "expired": {
         "title": "Link expired",
@@ -112,15 +132,34 @@
       }
     },
     "badge": {
-      "secure": "Secure code",
       "oneTime": "One-time view"
     },
     "remaining": {
-      "hoursMinutes": "{hours}h {minutes}m left",
-      "hours": "{hours}h left",
-      "minutes": "{minutes}m left"
+      "daysHours": "{days, plural, one {# day} other {# days}} {hours, plural, one {# hour} other {# hours}} left",
+      "days": "{days, plural, one {# day} other {# days}} left",
+      "hoursMinutes": "{hours, plural, one {# hour} other {# hours}} {minutes, plural, one {# minute} other {# minutes}} left",
+      "hours": "{hours, plural, one {# hour} other {# hours}} left",
+      "minutes": "{minutes, plural, one {# minute} other {# minutes}} left"
     },
     "currentCode": "Current one-time code",
-    "secretNeverUploaded": "The sender's setup key was never uploaded."
+    "plainTextLink": "Plain text",
+    "plainTextModal": {
+      "title": "Plain text",
+      "description": "Fetch the current one-time code directly from scripts or a terminal.",
+      "close": "Close",
+      "urlLabel": "URL",
+      "curlLabel": "cURL",
+      "copy": "Copy",
+      "copied": "Copied"
+    },
+    "revoke": {
+      "action": "Revoke link",
+      "modalTitle": "Revoke this link?",
+      "modalDescription": "This link will stop working immediately for everyone who has it. This cannot be undone.",
+      "confirm": "Revoke",
+      "cancel": "Cancel",
+      "revoking": "Revoking…",
+      "failed": "Could not revoke. Try again."
+    }
   }
 }

@@ -18,8 +18,9 @@ English · [简体中文](README.zh-CN.md)
 
 - Generates TOTP codes in the browser with no account or database required.
 - Supports SHA1, SHA256, and SHA512; 6- or 8-digit codes; and 15-, 30-, or 60-second periods.
+- Automatically parses pasted `otpauth://totp/...` URIs (importing secret and parameters while discarding account labels/issuers).
 - Creates `otpauth://` QR codes for authenticator apps.
-- Offers client-only setup links and Redis-backed temporary code links.
+- Offers client-only setup links and Redis-backed temporary code links (1 hour, 12 hours, 24 hours, or 7 days) with on-demand reads, optional early revocation, and plain-text / JSON access for scripts and automation.
 - Returns the current code from `/api/code` as JSON or plain text.
 - Includes English and Simplified Chinese interfaces, plus light and dark themes.
 - Publishes prebuilt `linux/amd64` and `linux/arm64` images to GHCR; a single Compose file deploys the app with an ephemeral Redis.
@@ -31,7 +32,7 @@ OTP Share deliberately provides three modes with different trust boundaries:
 | Mode | URL | What the server receives | Lifetime and access |
 | --- | --- | --- | --- |
 | Setup link | `https://host/#<secret>` | The HTTP request does not contain the fragment | The recipient receives the complete TOTP secret and can generate future codes until the secret is rotated |
-| Temporary link | `https://host/s/<id>` | Pre-generated OTP codes, never the TOTP secret | UI options are 1, 12, or 24 hours, with optional burn-after-reading |
+| Temporary link | `https://host/s/<id>` | Pre-generated OTP codes (BCD-packed), never the TOTP secret | UI options are 1 hour, 12 hours, 24 hours, or 7 days; on-demand reads, optional burn-after-reading, optional early revocation, plus JSON/plain-text API |
 | Direct code API | `/api/code?secret=<secret>` | The TOTP secret on every request | Stateless; returns the code for the server's current time and does not intentionally persist the secret |
 
 These modes are not interchangeable. A setup link protects the secret from the application server, but it gives the secret to the recipient. A temporary link limits what the recipient receives, while the direct API explicitly sends the secret to the server for calculation.
@@ -130,18 +131,36 @@ Legacy `?secret=...` links are accepted for compatibility and rewritten to a fra
 
 Temporary links are created entirely from the browser:
 
-1. The sender's browser calculates the codes required for the selected window.
-2. Only those generated codes and timing metadata are sent to `/api/share`.
-3. Redis stores the payload under a random seven-character ID with a TTL.
-4. The recipient opens `/s/<id>` and receives the code matching the current server time.
+1. A Web Worker in the sender's browser calculates all codes for the selected window and packs them into compact BCD bytes (3 bytes per 6-digit code, 4 bytes per 8-digit code).
+2. Only the Base64-encoded BCD codes and timing metadata are sent to `POST /api/share` (never the TOTP secret).
+3. Redis stores a single compact binary key (`OTP2` header + BCD codes) under a random seven-character ID with a TTL, and reads codes on demand in O(1) via `GETRANGE`.
+4. The recipient opens `/s/<id>` (or fetches via API) and receives the current code matching the server clock.
 
-The UI offers 1-, 12-, and 24-hour windows. Burn-after-reading is enabled by default.
+The UI offers 1-hour, 12-hour, 24-hour, and 7-day windows (`1h`, `12h`, `24h`, `7d`). **Burn after reading** is enabled by default; when disabled (reusable link), **Allow early revoke** becomes available as an opt-in switch (off by default).
 
-For burn-after-reading links, the first successful read atomically deletes the Redis payload and returns only a short display window of up to approximately three minutes to that first viewer. Later requests receive `410 Gone`. The selected expiration primarily controls how long the unopened link remains available.
+- **Burn-after-reading links**: the first successful API read atomically deletes the Redis payload and returns `max(10, ceil(180 / period))` upcoming codes (10 codes for 30s/60s, 12 codes for 15s) so the code will not expire mid-login. The web page warns before refresh or tab close while the received window is still active. Later requests receive `410 Gone` (`SHARE_BURNED`). Normal HTML `GET /s/<id>` requests (including link-preview crawlers sending `Accept: */*`) never consume the link.
+- **Reusable links**: reads return only the current code plus the next period on demand, and the web page silently refreshes before the local buffer ends.
+- **Early revocation**: optional for reusable links (off by default). When enabled, anyone holding the share ID can revoke it early via the `/s/<id>` confirmation dialog or `DELETE /api/share/<id>` (also `DELETE /s/<id>`). Once revoked, subsequent reads return `410 Gone` (`SHARE_REVOKED`). If disabled (or for burn-after-reading links), `DELETE` returns `403 Forbidden` (`SHARE_REVOKE_DISABLED`).
 
-For reusable links, the first successful page load receives all codes remaining in the selected window. Once codes have reached a recipient's browser, deleting or restarting Redis cannot revoke that already-delivered data. The code window is aligned to TOTP periods, so its final usable code can end up to one period earlier than the Redis TTL.
+### Temporary Link API
 
-Temporary links are bearer credentials: anyone who has the URL can open them. Generated codes are stored unencrypted in Redis memory; the underlying TOTP secret is not stored.
+Temporary links support the same content negotiation as `/api/code`:
+
+```bash
+# Plain text via /s/<id> or /api/share/<id>
+curl -sS 'http://localhost:3000/s/<id>?format=text'
+curl -sS -H 'Accept: text/plain' 'http://localhost:3000/s/<id>'
+
+# Compact JSON (current code + metadata + short buffer)
+curl -sS 'http://localhost:3000/api/share/<id>'
+
+# Early revocation (when enabled)
+curl -sS -X DELETE 'http://localhost:3000/s/<id>'
+```
+
+For reusable links, plain text returns the single current code ending with a newline; for burn-after-reading links, plain text returns the 10–12 upcoming codes (one per line, current code first) and immediately burns the link. Plain-text responses include `X-OTP-Remaining-Seconds`, `X-OTP-Valid-From`, `X-OTP-Valid-Until`, `X-OTP-Period`, `X-OTP-Count`, `X-OTP-Burn-After-Reading`, `X-OTP-Allow-Revoke`, and `X-OTP-Expires-At` headers.
+
+Temporary links are bearer credentials: anyone who has the URL can open them (and revoke them if early revocation is enabled). Generated codes are stored unencrypted in Redis memory; the underlying TOTP secret is never stored.
 
 ## Direct Code API
 
@@ -293,10 +312,10 @@ Multiple app replicas can share the same Redis instance behind a load balancer. 
 - When the reverse proxy runs on the same host, set `PORT=127.0.0.1:3000` so the app is not reachable directly.
 - Deploy the app at the origin root, such as `https://otp.example.com/`. The current client URLs and API calls do not support mounting the app below a subpath such as `/otp-share`.
 - Keep host, container, and user-device clocks synchronized with NTP. Browser codes use the device clock, `/api/code` uses the app-server clock, and temporary links rely on sender and server time alignment.
-- Bypass caching for `/api/code`, `/api/share`, and `/api/share/*`. The routes also send `no-store` response headers.
+- Bypass caching for `/api/code`, `/api/share`, `/api/share/*`, and `/s/*`. The routes also send `no-store` response headers.
 - Redact `/api/code` query strings and avoid client analytics that collect setup-link fragments or full URLs.
 - Apply rate limits to `/api/code` and the share endpoints at the CDN or reverse proxy.
-- Cap `/api/share` request bodies at 512 KiB or less before they reach the app.
+- Cap `/api/share` request bodies at 256 KiB before they reach the app (covers the extreme `7d / 15s / 8-digit` BCD+Base64 payload of ~210 KiB).
 - Do not publish the Redis port to the public network.
 - Remember that setup and temporary links are bearer credentials; there is no account-based access control.
 

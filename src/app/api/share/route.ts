@@ -1,4 +1,12 @@
 import { NextResponse } from 'next/server';
+import type { Digits } from '@/components/TOTPCard/types';
+import {
+    base64ToUint8Array,
+    bytesPerCode,
+    encodeCodesToBcd,
+    MAX_SHARE_REQUEST_BYTES,
+    validateBcdBytes,
+} from '@/lib/share-codes';
 import {
     createShare,
     getExpirySeconds,
@@ -10,8 +18,8 @@ export const runtime = 'nodejs';
 export const maxDuration = 10;
 
 const ALLOWED_PERIODS = new Set([15, 30, 60]);
+const ALLOWED_DIGITS = new Set([6, 8]);
 const CODE_PATTERN = /^\d{6}(?:\d{2})?$/;
-const MAX_REQUEST_BYTES = 512 * 1024;
 const NO_STORE_HEADERS = {
     'Cache-Control': 'private, no-store, max-age=0',
     'CDN-Cache-Control': 'no-store',
@@ -36,7 +44,7 @@ async function readJsonBody(request: Request): Promise<unknown> {
 
         totalBytes += value.byteLength;
 
-        if (totalBytes > MAX_REQUEST_BYTES) {
+        if (totalBytes > MAX_SHARE_REQUEST_BYTES) {
             await reader.cancel();
             throw new RequestTooLargeError('Request too large');
         }
@@ -55,10 +63,63 @@ async function readJsonBody(request: Request): Promise<unknown> {
     return JSON.parse(new TextDecoder().decode(bytes));
 }
 
+function parseCodesPayload(
+    body: Record<string, unknown>,
+    maxCodes: number,
+): { bcdCodes: Uint8Array; digits: Digits } | null {
+    const rawB64 = body.codesB64;
+
+    if (rawB64 !== undefined) {
+        const rawDigits = body.digits ?? 6;
+        if (
+            typeof rawB64 !== 'string'
+            || typeof rawDigits !== 'number'
+            || !Number.isInteger(rawDigits)
+            || !ALLOWED_DIGITS.has(rawDigits)
+        ) {
+            return null;
+        }
+
+        const digits = rawDigits as Digits;
+        const bcdCodes = base64ToUint8Array(rawB64);
+        if (!bcdCodes || !validateBcdBytes(bcdCodes, digits)) {
+            return null;
+        }
+
+        const count = bcdCodes.byteLength / bytesPerCode(digits);
+        if (count === 0 || count > maxCodes) {
+            return null;
+        }
+
+        return { bcdCodes, digits };
+    }
+
+    const codes = body.codes;
+    if (
+        !Array.isArray(codes)
+        || codes.length === 0
+        || codes.length > maxCodes
+        || !codes.every((code) => typeof code === 'string' && CODE_PATTERN.test(code))
+    ) {
+        return null;
+    }
+
+    const firstLength = codes[0].length;
+    if (!ALLOWED_DIGITS.has(firstLength) || !codes.every((code) => code.length === firstLength)) {
+        return null;
+    }
+
+    const digits = firstLength as Digits;
+    return {
+        bcdCodes: encodeCodesToBcd(codes, digits),
+        digits,
+    };
+}
+
 export async function POST(request: Request) {
     const contentLength = Number(request.headers.get('content-length') ?? 0);
 
-    if (contentLength > MAX_REQUEST_BYTES) {
+    if (contentLength > MAX_SHARE_REQUEST_BYTES) {
         return NextResponse.json(
             { error: 'REQUEST_TOO_LARGE' },
             { status: 413, headers: NO_STORE_HEADERS },
@@ -94,6 +155,7 @@ export async function POST(request: Request) {
         const period = body.period ?? 30;
         const startTime = body.startTime;
         const burnAfterReading = body.burnAfterReading ?? true;
+        const rawAllowRevoke = body.allowRevoke ?? false;
 
         if (!expiresIn) {
             return NextResponse.json(
@@ -124,22 +186,19 @@ export async function POST(request: Request) {
             );
         }
 
-        if (typeof burnAfterReading !== 'boolean') {
+        if (typeof burnAfterReading !== 'boolean' || typeof rawAllowRevoke !== 'boolean') {
             return NextResponse.json(
                 { error: 'INVALID_RESTRICTION' },
                 { status: 400, headers: NO_STORE_HEADERS },
             );
         }
 
-        const maxCodes = Math.ceil(getExpirySeconds(expiresIn) / period);
-        const codes = body.codes;
+        const allowRevoke = burnAfterReading ? false : rawAllowRevoke;
 
-        if (
-            !Array.isArray(codes)
-            || codes.length === 0
-            || codes.length > maxCodes
-            || !codes.every((code) => typeof code === 'string' && CODE_PATTERN.test(code))
-        ) {
+        const maxCodes = Math.ceil(getExpirySeconds(expiresIn) / period);
+        const parsedCodes = parseCodesPayload(body, maxCodes);
+
+        if (!parsedCodes) {
             return NextResponse.json(
                 { error: 'INVALID_CODES' },
                 { status: 400, headers: NO_STORE_HEADERS },
@@ -150,10 +209,12 @@ export async function POST(request: Request) {
 
         try {
             id = await createShare({
-                codes,
+                bcdCodes: parsedCodes.bcdCodes,
+                digits: parsedCodes.digits,
                 period,
                 firstCodeTimestamp: startTime,
                 burnAfterReading,
+                allowRevoke,
                 expiresIn,
             });
         } catch (error) {

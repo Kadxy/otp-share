@@ -21,9 +21,18 @@
   "generator": {
     "input": {
       "label": "设置密钥",
-      "placeholder": "输入设置密钥",
+      "placeholder": "输入设置密钥或粘贴 otpauth:// 链接",
       "paste": "粘贴设置密钥",
-      "invalidFormat": "设置密钥只能包含 A–Z 和 2–7。"
+      "invalidFormat": "设置密钥只能包含 A–Z 和 2–7。",
+      "otpauthErrors": {
+        "hotp_unsupported": "暂不支持 HOTP 链接，仅支持 TOTP。",
+        "invalid_uri": "otpauth 链接格式无效。",
+        "missing_secret": "otpauth 链接中缺少密钥。",
+        "invalid_secret": "otpauth 链接中的密钥格式无效。",
+        "unsupported_algorithm": "不支持该 otpauth 算法（仅支持 SHA1、SHA256、SHA512）。",
+        "unsupported_digits": "不支持该位数（仅支持 6 位或 8 位）。",
+        "unsupported_period": "不支持该周期（仅支持 15、30 或 60 秒）。"
+      }
     },
     "token": {
       "copyWithValue": "复制动态验证码 {token}",
@@ -69,16 +78,23 @@
       "title": "临时链接",
       "expiresAfter": "有效期",
       "expiryHours": "{hours} 小时",
+      "expiryDays": "{days} 天",
       "burnTitle": "阅后即焚",
+      "allowRevokeTitle": "允许提前撤销",
       "create": "创建临时链接",
       "creating": "正在创建链接…",
       "createFailed": "创建失败，请重试"
     },
     "result": {
       "title": "链接已就绪",
-      "linkLabel": "临时分享链接",
-      "copy": "复制临时分享链接",
-      "copied": "临时分享链接已复制",
+      "modeWeb": "网页",
+      "modeText": "纯文本",
+      "linkLabel": "网页分享链接",
+      "textLinkLabel": "纯文本链接",
+      "copy": "复制网页链接",
+      "copied": "网页链接已复制",
+      "copyText": "复制纯文本链接",
+      "copiedText": "纯文本链接已复制",
       "createAnother": "再创建一个"
     }
   },
@@ -93,6 +109,10 @@
       "burned": {
         "title": "链接已被打开",
         "description": "这个一次性链接已经被查看过。"
+      },
+      "revoked": {
+        "title": "链接已撤销",
+        "description": "这个临时分享已被提前撤销，不再可用。"
       },
       "expired": {
         "title": "链接已过期",
@@ -112,15 +132,34 @@
       }
     },
     "badge": {
-      "secure": "安全验证码",
       "oneTime": "仅可查看一次"
     },
     "remaining": {
+      "daysHours": "剩余 {days} 天 {hours} 小时",
+      "days": "剩余 {days} 天",
       "hoursMinutes": "剩余 {hours} 小时 {minutes} 分钟",
       "hours": "剩余 {hours} 小时",
       "minutes": "剩余 {minutes} 分钟"
     },
     "currentCode": "当前动态验证码",
-    "secretNeverUploaded": "发送者的设置密钥从未上传。"
+    "plainTextLink": "纯文本",
+    "plainTextModal": {
+      "title": "纯文本访问",
+      "description": "可通过接口或终端直接获取当前动态验证码。",
+      "close": "关闭",
+      "urlLabel": "纯文本链接",
+      "curlLabel": "cURL",
+      "copy": "复制",
+      "copied": "已复制"
+    },
+    "revoke": {
+      "action": "撤销链接",
+      "modalTitle": "撤销此链接？",
+      "modalDescription": "撤销后链接会立即失效，持有链接的人将无法继续获取验证码，且无法恢复。",
+      "confirm": "确认撤销",
+      "cancel": "取消",
+      "revoking": "正在撤销…",
+      "failed": "撤销失败，请重试"
+    }
   }
 }

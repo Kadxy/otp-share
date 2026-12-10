@@ -8,6 +8,7 @@ import {
     Period,
     TOTPParams,
 } from '@/components/TOTPCard/types';
+import { readResponseFormat, type ResponseFormat } from '@/lib/http-format';
 import { generateCurrentTOTPCode } from '@/lib/totp-code';
 
 export const runtime = 'nodejs';
@@ -28,8 +29,6 @@ const NO_STORE_HEADERS = {
     'X-Content-Type-Options': 'nosniff',
 };
 
-type ResponseFormat = 'json' | 'text';
-
 function errorResponse(error: string, status: number, format: ResponseFormat) {
     if (format === 'text') {
         return new Response(`${error}\n`, {
@@ -42,30 +41,6 @@ function errorResponse(error: string, status: number, format: ResponseFormat) {
     }
 
     return NextResponse.json({ error }, { status, headers: NO_STORE_HEADERS });
-}
-
-function readFormat(request: Request, value: string | null): ResponseFormat | null {
-    if (value !== null) {
-        const normalized = value.toLowerCase();
-        return normalized === 'json' || normalized === 'text' ? normalized : null;
-    }
-
-    const accept = request.headers.get('accept')?.toLowerCase() ?? '';
-
-    for (const range of accept.split(',')) {
-        const [mediaType, ...parameters] = range.split(';').map((part) => part.trim());
-
-        if (mediaType !== 'text/plain') continue;
-
-        const qualityValue = parameters
-            .find((parameter) => parameter.startsWith('q='))
-            ?.slice(2);
-        const quality = qualityValue === undefined ? 1 : Number(qualityValue);
-
-        if (Number.isFinite(quality) && quality > 0) return 'text';
-    }
-
-    return 'json';
 }
 
 function normalizeSecret(value: string): string | null {
@@ -90,7 +65,7 @@ function normalizeSecret(value: string): string | null {
 export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const explicitFormat = searchParams.get('format');
-    const format = readFormat(request, explicitFormat);
+    const format = readResponseFormat(request, explicitFormat);
 
     if (!format) {
         return errorResponse('INVALID_FORMAT', 400, 'json');

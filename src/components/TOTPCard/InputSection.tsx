@@ -5,9 +5,15 @@ interface Props {
     secret: string;
     setSecret: (s: string) => void;
     isError: boolean;
+    errorMessage?: string | null;
 }
 
-export function InputSection({ secret, setSecret, isError }: Props) {
+export function InputSection({
+    secret,
+    setSecret,
+    isError,
+    errorMessage,
+}: Props) {
     const t = useTranslations('generator.input');
 
     const handlePaste = async () => {
@@ -31,7 +37,7 @@ export function InputSection({ secret, setSecret, isError }: Props) {
                     onChange={(e) => setSecret(e.target.value)}
                     placeholder={t('placeholder')}
                     aria-invalid={isError}
-                    aria-describedby={isError ? 'setup-key-error' : undefined}
+                    aria-describedby={isError && errorMessage ? 'setup-key-error' : undefined}
                     autoComplete="off"
                     autoCorrect="off"
                     autoCapitalize="characters"
@@ -51,11 +57,11 @@ export function InputSection({ secret, setSecret, isError }: Props) {
                     <ClipboardPaste size={18} />
                 </button>
             </div>
-            {isError && (
+            {isError && errorMessage ? (
                 <p id="setup-key-error" className="mt-1.5 px-1 text-[11px] font-medium text-muted-ink">
-                    {t('invalidFormat')}
+                    {errorMessage}
                 </p>
-            )}
+            ) : null}
         </div>
     );
 }

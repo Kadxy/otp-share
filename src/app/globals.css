@@ -24,6 +24,7 @@
   --warning: #b54708;
   --warning-soft: #fff4e5;
   --danger: #c4320a;
+  --danger-strong: #c4320a;
   --danger-soft: #fff0ed;
   --overlay: rgba(255, 255, 255, 0.96);
   --card-shadow: 0 16px 48px rgba(16, 24, 40, 0.08), 0 3px 12px rgba(16, 24, 40, 0.04);
@@ -58,6 +59,7 @@
   --warning: #fec84b;
   --warning-soft: rgba(247, 144, 9, 0.14);
   --danger: #fda29b;
+  --danger-strong: #d92d20;
   --danger-soft: rgba(240, 68, 56, 0.14);
   --overlay: rgba(17, 21, 32, 0.97);
   --card-shadow: 0 18px 54px rgba(0, 0, 0, 0.4), 0 3px 14px rgba(0, 0, 0, 0.22);
@@ -89,6 +91,7 @@
     --warning: #fec84b;
     --warning-soft: rgba(247, 144, 9, 0.14);
     --danger: #fda29b;
+    --danger-strong: #d92d20;
     --danger-soft: rgba(240, 68, 56, 0.14);
     --overlay: rgba(17, 21, 32, 0.97);
     --card-shadow: 0 18px 54px rgba(0, 0, 0, 0.4), 0 3px 14px rgba(0, 0, 0, 0.22);
@@ -118,42 +121,38 @@
   --color-warning: var(--warning);
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
+  --color-danger-strong: var(--danger-strong);
   --color-danger-soft: var(--danger-soft);
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-html {
-  min-width: 320px;
-  min-height: 100%;
-  background: var(--canvas);
-}
+  html {
+    min-width: 320px;
+    min-height: 100%;
+    background: var(--canvas);
+  }
 
-body {
-  min-height: 100dvh;
-  margin: 0;
-  background: var(--canvas);
-  color: var(--text);
-  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, Helvetica, sans-serif;
-}
+  body {
+    min-height: 100dvh;
+    margin: 0;
+    background: var(--canvas);
+    color: var(--text);
+    font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", Arial, Helvetica, sans-serif;
+  }
 
-button,
-input,
-select,
-textarea {
-  font: inherit;
-}
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
 
-button,
-a {
-  -webkit-tap-highlight-color: transparent;
-}
-
-button:not(:disabled),
-a[href] {
-  touch-action: manipulation;
+  button:not(:disabled),
+  a[href] {
+    touch-action: manipulation;
+  }
 }
 
 .otp-secret-input::-webkit-search-cancel-button,
@@ -286,7 +285,7 @@ html.theme-switching *::after {
     position: absolute;
     inset: 0;
     max-height: none;
-    overflow: hidden;
+    overflow-y: auto;
     border: 0;
     border-radius: calc(2rem - 1px) calc(2rem - 1px) 0 0;
     background: var(--surface);
