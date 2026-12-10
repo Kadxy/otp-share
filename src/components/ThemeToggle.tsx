@@ -30,7 +30,12 @@ function applyTheme(theme: ResolvedTheme) {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
     document.documentElement.style.backgroundColor = color;
-    document.querySelector<HTMLMetaElement>('#theme-color')?.setAttribute('content', color);
+    const themeColorMeta = document.querySelector<HTMLMetaElement>('#theme-color');
+    if (themeColorMeta) {
+        themeColorMeta.removeAttribute('media');
+        themeColorMeta.setAttribute('content', color);
+    }
+    document.querySelector('#theme-color-dark')?.remove();
 }
 
 export function ThemeToggle() {

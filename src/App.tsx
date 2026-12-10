@@ -1,5 +1,5 @@
 import { AppI18nProvider } from '@/i18n/provider';
-import { Link, RouterProvider, usePathname } from '@/lib/router';
+import { Link, matchSharePath, RouterProvider, usePathname } from '@/lib/router';
 import { BrandMark } from '@/components/BrandMark';
 import { HomeTagline } from '@/components/HomeTagline';
 import { LanguageToggle } from '@/components/LanguageToggle';
@@ -47,10 +47,10 @@ function HomePage() {
 
 function PageSwitch() {
     const pathname = usePathname();
-    const shareMatch = /^\/s\/([^/]+)$/.exec(pathname);
+    const shareId = matchSharePath(pathname);
 
-    if (shareMatch) {
-        return <SecureShareView id={shareMatch[1]} />;
+    if (shareId !== null) {
+        return <SecureShareView key={shareId} id={shareId} />;
     }
 
     return <HomePage />;

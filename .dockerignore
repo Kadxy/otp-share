@@ -1,8 +1,8 @@
 .git
 .gitignore
-.next
 build
 dist
+.vite
 node_modules
 screenshot
 .env*

@@ -254,7 +254,7 @@ function PlainTextModal({ id, isOpen, onClose }: PlainTextModalProps) {
     if (!isOpen) return null;
 
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const plainTextUrl = `${origin}/s/${id}?format=text`;
+    const plainTextUrl = `${origin}/s/${encodeURIComponent(id)}?format=text`;
     const curlCommand = `curl -sS "${plainTextUrl}"`;
 
     return (
@@ -466,7 +466,7 @@ export function SecureShareView({ id }: SecureShareViewProps) {
         activeAbortRef.current = controller;
 
         try {
-            const response = await fetch(`/api/share/${id}`, {
+            const response = await fetch(`/api/share/${encodeURIComponent(id)}`, {
                 cache: 'no-store',
                 headers: { Accept: 'application/json' },
                 signal: controller.signal,
@@ -595,7 +595,7 @@ export function SecureShareView({ id }: SecureShareViewProps) {
         setRevokeError(false);
 
         try {
-            const response = await fetch(`/api/share/${id}`, {
+            const response = await fetch(`/api/share/${encodeURIComponent(id)}`, {
                 method: 'DELETE',
                 cache: 'no-store',
                 headers: { Accept: 'application/json' },

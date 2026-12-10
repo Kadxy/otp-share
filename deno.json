@@ -1,15 +1,15 @@
 {
   "nodeModulesDir": "auto",
   "tasks": {
-    "dev:api": "PORT=3002 deno run --config server/deno.json --watch --allow-net --allow-env --allow-read server/main.ts",
-    "dev:web": "deno run -A npm:vite",
-    "build:web": "deno run -A npm:vite build",
+    "dev:api": "PORT=3002 deno run --config server/deno.json --watch --allow-net --allow-read=dist --allow-env=PORT,HOSTNAME,REDIS_URL,REDIS_DEBUG_MAINTENANCE,REDIS_EMIT_DIAGNOSTICS server/main.ts",
+    "dev:web": "deno run -A vite",
+    "build:web": "deno run -A vite build",
     "build": "deno task build:web",
-    "start": "deno run --config server/deno.json --allow-net --allow-env --allow-read server/main.ts",
-    "compile": "deno task build:web && deno compile --config server/deno.json --allow-net --allow-env --allow-read --include dist --output build/otp-share server/main.ts",
-    "test": "deno test --config server/deno.json --allow-net --allow-env --allow-read server/app_test.ts",
-    "check": "deno check --config server/deno.json server/main.ts && deno run -A npm:typescript/tsc --noEmit",
-    "lint": "deno lint src server"
+    "start": "deno run --config server/deno.json --allow-net --allow-read=dist --allow-env=PORT,HOSTNAME,REDIS_URL,REDIS_DEBUG_MAINTENANCE,REDIS_EMIT_DIAGNOSTICS server/main.ts",
+    "compile": "deno task build:web && deno compile --frozen --config server/deno.json --allow-net --allow-read --allow-env=PORT,HOSTNAME,REDIS_URL,REDIS_DEBUG_MAINTENANCE,REDIS_EMIT_DIAGNOSTICS --include dist --output build/otp-share server/main.ts",
+    "test": "deno test --config server/deno.json --allow-read --allow-write server/app_test.ts",
+    "check": "deno check --config server/deno.json server/main.ts server/app_test.ts && deno run -A typescript/tsc --noEmit",
+    "lint": "deno lint src server vite.config.ts"
   },
   "imports": {
     "@/": "./src/",
@@ -19,11 +19,9 @@
     "@vitejs/plugin-react": "npm:@vitejs/plugin-react@^4.4.1",
     "clsx": "npm:clsx@^2.1.1",
     "lucide-react": "npm:lucide-react@^0.555.0",
-    "nanoid": "npm:nanoid@^5.1.6",
     "qrcode.react": "npm:qrcode.react@^4.2.0",
     "react": "npm:react@^19.2.0",
     "react-dom": "npm:react-dom@^19.2.0",
-    "redis": "npm:redis@^5.8.2",
     "tailwindcss": "npm:tailwindcss@^4.1.18",
     "typescript": "npm:typescript@^5.8.3",
     "vite": "npm:vite@^6.3.5"

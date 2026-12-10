@@ -132,7 +132,11 @@ async function readJsonBody(request: Request): Promise<unknown> {
 
         totalBytes += value.byteLength;
         if (totalBytes > MAX_SHARE_REQUEST_BYTES) {
-            await reader.cancel();
+            try {
+                await reader.cancel();
+            } catch {
+                // Ignore client stream cancellation failures; still report 413.
+            }
             throw new RequestTooLargeError('Request too large');
         }
         chunks.push(value);
@@ -429,13 +433,33 @@ function escapeHtml(text: string): string {
         .replaceAll('&', '&amp;')
         .replaceAll('<', '&lt;')
         .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;');
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
 }
 
 function getContentType(pathname: string): string {
     const dot = pathname.lastIndexOf('.');
     const ext = dot >= 0 ? pathname.slice(dot).toLowerCase() : '';
     return CONTENT_TYPES[ext] ?? 'application/octet-stream';
+}
+
+function methodNotAllowed(allow: string): Response {
+    return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405, { Allow: allow });
+}
+
+function relativeRedirect(location: string, status: 302 | 308 = 302): Response {
+    return new Response(null, {
+        status,
+        headers: {
+            Location: location,
+            'Cache-Control': 'private, no-store, max-age=0',
+            'X-Content-Type-Options': 'nosniff',
+        },
+    });
+}
+
+function ensureTrailingSlash(url: URL): URL {
+    return url.href.endsWith('/') ? url : new URL(`${url.href}/`);
 }
 
 export interface AppOptions {
@@ -445,7 +469,8 @@ export interface AppOptions {
 
 export function createAppHandler(options: AppOptions = {}) {
     const store = options.store ?? createDefaultShareStore();
-    const distRoot = options.distRoot ?? new URL('../dist/', import.meta.url);
+    const distRoot = ensureTrailingSlash(options.distRoot ?? new URL('../dist/', import.meta.url));
+    const textEncoder = new TextEncoder();
     let cachedIndexHtml: string | null = null;
 
     async function loadIndexHtml(): Promise<string> {
@@ -455,7 +480,11 @@ export function createAppHandler(options: AppOptions = {}) {
         return cachedIndexHtml;
     }
 
-    async function serveHtmlPage(request: Request, shareId: string | null): Promise<Response> {
+    async function serveHtmlPage(
+        request: Request,
+        shareId: string | null,
+        isHead = false,
+    ): Promise<Response> {
         let template: string;
         try {
             template = await loadIndexHtml();
@@ -472,37 +501,46 @@ export function createAppHandler(options: AppOptions = {}) {
         const initialTheme = savedTheme === 'light' || savedTheme === 'dark' ? savedTheme : null;
         const themeColor = initialTheme === 'dark' ? '#090b12' : '#f7f8fc';
         const htmlAttrs = initialTheme
-            ? ` data-theme="${initialTheme}" style="color-scheme: ${initialTheme}; background-color: ${themeColor};"`
-            : '';
+            ? ` data-ssr-locale="${locale}" data-theme="${initialTheme}" style="color-scheme: ${initialTheme}; background-color: ${themeColor};"`
+            : ` data-ssr-locale="${locale}"`;
 
         const meta = METADATA_BY_LOCALE[locale];
-        const title = shareId ? meta.secureShareTitle : meta.title;
-        const description = shareId ? meta.secureShareDescription : meta.description;
-        const extraHead = shareId
+        const isShareRoute = shareId !== null;
+        const isValidShareId = shareId !== null && SHARE_ID_PATTERN.test(shareId);
+        const title = isShareRoute ? meta.secureShareTitle : meta.title;
+        const description = isShareRoute ? meta.secureShareDescription : meta.description;
+        const extraHead = isShareRoute
             ? '<meta name="robots" content="noindex, nofollow" />'
             : '';
-        const noscript = shareId
+        const noscript = isValidShareId
             ? `<noscript><div style="max-width:32rem;margin:0 auto;padding:0 1rem 2rem;font-size:12px;color:#667085;"><p>Plain-text / JSON API: fetch plain text via <code>GET /api/share/${escapeHtml(shareId)}?format=text</code> (or send <code>Accept: text/plain</code> to <code>/s/${escapeHtml(shareId)}</code>), or JSON via <code>GET /api/share/${escapeHtml(shareId)}</code>.</p><p>One-time links are consumed on the first API read and return 10–12 upcoming codes (at least 3 minutes). If early revocation is enabled, send <code>DELETE /api/share/${escapeHtml(shareId)}</code> to revoke early.</p></div></noscript>`
             : '';
 
-        const html = template
-            .replace('<html lang="en">', `<html lang="${locale}"${htmlAttrs}>`)
-            .replace(
-                '<meta id="theme-color" name="theme-color" content="#f7f8fc" />',
-                `<meta id="theme-color" name="theme-color" content="${themeColor}" />`,
-            )
-            .replace('<title>OTP Share</title>', `<title>${escapeHtml(title)}</title>`)
+        let html = template
+            .replace('<html lang="en">', () => `<html lang="${locale}"${htmlAttrs}>`)
+            .replace('<title>OTP Share</title>', () => `<title>${escapeHtml(title)}</title>`)
             .replace(
                 /<meta name="description" content="[^"]*"\s*\/?>/,
-                `<meta name="description" content="${escapeHtml(description)}" />`,
+                () => `<meta name="description" content="${escapeHtml(description)}" />`,
             )
-            .replace('<!--OTP_SHARE_HEAD-->', extraHead)
-            .replace('<!--OTP_SHARE_NOSCRIPT-->', noscript);
+            .replace('<!--OTP_SHARE_HEAD-->', () => extraHead)
+            .replace('<!--OTP_SHARE_NOSCRIPT-->', () => noscript);
 
-        return new Response(html, {
+        if (initialTheme) {
+            html = html
+                .replace(
+                    /<meta id="theme-color" name="theme-color"[^>]*\/?>/,
+                    () => `<meta id="theme-color" name="theme-color" content="${themeColor}" />`,
+                )
+                .replace(/\s*<meta id="theme-color-dark" name="theme-color"[^>]*\/?>/, () => '');
+        }
+
+        const encodedBytes = textEncoder.encode(html);
+        return new Response(isHead ? null : encodedBytes, {
             status: 200,
             headers: {
                 'Content-Type': 'text/html; charset=utf-8',
+                'Content-Length': String(encodedBytes.byteLength),
                 'Cache-Control': 'private, no-store, max-age=0',
                 'Vary': 'Accept, Accept-Language, Cookie',
                 'X-Content-Type-Options': 'nosniff',
@@ -510,27 +548,57 @@ export function createAppHandler(options: AppOptions = {}) {
         });
     }
 
-    async function serveStaticFile(pathname: string): Promise<Response | null> {
-        const cleanPath = pathname.replace(/^\/+/, '');
-        if (!cleanPath || cleanPath.includes('..') || cleanPath.includes('\\') || cleanPath.includes('\0')) {
+    async function serveStaticFile(pathname: string, isHead = false): Promise<Response | null> {
+        let decodedPathname: string;
+        try {
+            decodedPathname = decodeURIComponent(pathname);
+        } catch {
             return null;
         }
 
+        if (decodedPathname.includes('\0') || decodedPathname.includes('\\')) {
+            return null;
+        }
+
+        const stripped = decodedPathname.replace(/^\/+/, '');
+        if (!stripped) return null;
+
+        const segments = stripped.split('/');
+        if (segments.some((seg) => seg === '' || seg === '.' || seg === '..')) {
+            return null;
+        }
+
+        const cleanPath = segments.join('/');
+        if (cleanPath === 'index.html') {
+            return null;
+        }
+
+        const encodedRelPath = segments.map((seg) => encodeURIComponent(seg)).join('/');
+
         try {
-            const fileUrl = new URL(cleanPath, distRoot);
+            const fileUrl = new URL(encodedRelPath, distRoot);
             if (!fileUrl.href.startsWith(distRoot.href)) return null;
+
+            const stat = await Deno.stat(fileUrl);
+            if (!stat.isFile) return null;
+
+            const isImmutableAsset = segments[0] === 'assets';
+            const headers: Record<string, string> = {
+                'Content-Type': getContentType(cleanPath),
+                'Content-Length': String(stat.size),
+                'Cache-Control': isImmutableAsset
+                    ? 'public, max-age=31536000, immutable'
+                    : 'public, max-age=3600',
+                'X-Content-Type-Options': 'nosniff',
+            };
+
+            if (isHead) {
+                return new Response(null, { status: 200, headers });
+            }
+
             const bytes = await Deno.readFile(fileUrl);
-            const isImmutableAsset = cleanPath.startsWith('assets/');
-            return new Response(bytes, {
-                status: 200,
-                headers: {
-                    'Content-Type': getContentType(cleanPath),
-                    'Cache-Control': isImmutableAsset
-                        ? 'public, max-age=31536000, immutable'
-                        : 'public, max-age=3600',
-                    'X-Content-Type-Options': 'nosniff',
-                },
-            });
+            headers['Content-Length'] = String(bytes.byteLength);
+            return new Response(bytes, { status: 200, headers });
         } catch {
             return null;
         }
@@ -538,22 +606,24 @@ export function createAppHandler(options: AppOptions = {}) {
 
     const shareApiPattern = new URLPattern({ pathname: '/api/share/:id' });
     const sharePagePattern = new URLPattern({ pathname: '/s/:id' });
+    const sharePageTrailingSlashPattern = new URLPattern({ pathname: '/s/:id/' });
     const legacyViewPattern = new URLPattern({ pathname: '/view/:id' });
 
     return async function handleRequest(request: Request): Promise<Response> {
         const url = new URL(request.url);
         const { pathname } = url;
         const { method } = request;
+        const isHead = method === 'HEAD';
 
         // 1. Direct TOTP code API
         if (pathname === '/api/code') {
-            if (method !== 'GET') return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
+            if (method !== 'GET') return methodNotAllowed('GET');
             return handleGetCode(request, url);
         }
 
         // 2. Create temporary share API
         if (pathname === '/api/share') {
-            if (method !== 'POST') return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
+            if (method !== 'POST') return methodNotAllowed('POST');
             return await handleCreateShare(request, store);
         }
 
@@ -563,10 +633,19 @@ export function createAppHandler(options: AppOptions = {}) {
             const id = shareApiMatch.pathname.groups.id ?? '';
             if (method === 'GET') return await handleGetShare(request, url, id, store);
             if (method === 'DELETE') return await handleDeleteShare(request, url, id, store);
-            return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
+            return methodNotAllowed('GET, DELETE');
         }
 
-        // 4. Temporary share page & content negotiation (/s/:id)
+        // 4a. Normalize single trailing slash on /s/:id/
+        const shareTrailingMatch = sharePageTrailingSlashPattern.exec(url);
+        if (shareTrailingMatch) {
+            const id = shareTrailingMatch.pathname.groups.id ?? '';
+            if (SHARE_ID_PATTERN.test(id)) {
+                return relativeRedirect(`/s/${id}${url.search}`, 308);
+            }
+        }
+
+        // 4b. Temporary share page & content negotiation (/s/:id)
         const sharePageMatch = sharePagePattern.exec(url);
         if (sharePageMatch) {
             const id = sharePageMatch.pathname.groups.id ?? '';
@@ -574,8 +653,8 @@ export function createAppHandler(options: AppOptions = {}) {
                 if (method === 'DELETE') {
                     return await handleDeleteShare(request, url, id, store);
                 }
-                if (method === 'HEAD') {
-                    return await serveHtmlPage(request, id);
+                if (isHead) {
+                    return await serveHtmlPage(request, id, true);
                 }
                 if (method === 'GET') {
                     const explicitFormat = url.searchParams.get('format');
@@ -585,37 +664,36 @@ export function createAppHandler(options: AppOptions = {}) {
                     if (prefersPlainText(request.headers.get('accept'), 'text/html')) {
                         return await handleGetShare(request, url, id, store, 'text');
                     }
-                    return await serveHtmlPage(request, id);
+                    return await serveHtmlPage(request, id, false);
                 }
-                return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
+                return methodNotAllowed('GET, HEAD, DELETE');
             }
-            if (method === 'GET' || method === 'HEAD') {
-                return await serveHtmlPage(request, id);
+            if (method === 'GET' || isHead) {
+                return await serveHtmlPage(request, id, isHead);
             }
             return textResponse('Not Found\n', 404);
         }
 
-        // 5. Legacy /view redirects
-        if (pathname === '/view') {
-            return Response.redirect(new URL('/', url), 302);
+        // 5. Legacy /view redirects (relative Location to preserve reverse-proxy HTTPS)
+        if (pathname === '/view' || pathname === '/view/') {
+            if (method !== 'GET' && !isHead) return methodNotAllowed('GET, HEAD');
+            return relativeRedirect('/', 302);
         }
         const legacyMatch = legacyViewPattern.exec(url);
         if (legacyMatch) {
+            if (method !== 'GET' && !isHead) return methodNotAllowed('GET, HEAD');
             const id = legacyMatch.pathname.groups.id ?? '';
-            if (SHARE_ID_PATTERN.test(id)) {
-                return Response.redirect(new URL(`/s/${id}`, url), 302);
-            }
-            return Response.redirect(new URL('/', url), 302);
+            return relativeRedirect(SHARE_ID_PATTERN.test(id) ? `/s/${id}` : '/', 302);
         }
 
         // 6. Home page
-        if (pathname === '/' && (method === 'GET' || method === 'HEAD')) {
-            return await serveHtmlPage(request, null);
+        if (pathname === '/' && (method === 'GET' || isHead)) {
+            return await serveHtmlPage(request, null, isHead);
         }
 
         // 7. Static assets from dist/
-        if (method === 'GET' || method === 'HEAD') {
-            const asset = await serveStaticFile(pathname);
+        if (method === 'GET' || isHead) {
+            const asset = await serveStaticFile(pathname, isHead);
             if (asset) return asset;
         }
 
@@ -623,12 +701,53 @@ export function createAppHandler(options: AppOptions = {}) {
     };
 }
 
+function resolvePort(): number {
+    const raw = Deno.env.get('PORT')?.trim();
+    if (!raw) return 3000;
+    const parsed = Number(raw);
+    if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+        throw new Error(`Invalid PORT environment variable: ${raw}`);
+    }
+    return parsed;
+}
+
+function resolveHostname(): string {
+    return Deno.env.get('HOSTNAME')?.trim() || '0.0.0.0';
+}
+
 if (import.meta.main) {
-    const port = Number(Deno.env.get('PORT') ?? 3000);
-    const hostname = Deno.env.get('HOSTNAME') ?? '0.0.0.0';
+    const port = resolvePort();
+    const hostname = resolveHostname();
     const store = createDefaultShareStore();
     const handler = createAppHandler({ store });
 
-    console.log(`OTP Share (Deno) listening on http://${hostname}:${port} [store=${store.kind}]`);
-    Deno.serve({ port, hostname }, handler);
+    const server = Deno.serve(
+        {
+            port,
+            hostname,
+            onListen({ hostname: boundHost, port: boundPort }) {
+                console.log(
+                    `OTP Share (Deno) listening on http://${boundHost}:${boundPort} [store=${store.kind}]`,
+                );
+            },
+        },
+        handler,
+    );
+
+    let shuttingDown = false;
+    const shutdown = () => {
+        if (shuttingDown) return;
+        shuttingDown = true;
+        void server.shutdown().finally(() => {
+            void store.close?.();
+        });
+    };
+
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+        try {
+            Deno.addSignalListener(signal, shutdown);
+        } catch {
+            // Signal not supported on current platform (e.g. SIGTERM on Windows).
+        }
+    }
 }

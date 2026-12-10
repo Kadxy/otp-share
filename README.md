@@ -388,8 +388,8 @@ Before opening a pull request, run:
 ```bash
 deno task check
 deno task lint
-deno task test
 deno task build
+deno task test
 ```
 
 CI runs type-checking, linting, unit/E2E tests, and builds the amd64 and arm64 images for every pull request. Images are published only from `main` and release tags; each published image is then deployed with `compose.yaml` on amd64 and arm64 runners and smoke-tested.

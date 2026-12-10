@@ -17,6 +17,16 @@ interface RouterContextValue {
 
 const RouterContext = createContext<RouterContextValue | null>(null);
 
+export function matchSharePath(pathname: string): string | null {
+    const match = /^\/s\/([^/]+)\/?$/.exec(pathname);
+    if (!match) return null;
+    try {
+        return decodeURIComponent(match[1]);
+    } catch {
+        return match[1];
+    }
+}
+
 export function RouterProvider({ children }: { children: ReactNode }) {
     const [pathname, setPathname] = useState(() => (
         typeof window !== 'undefined' ? window.location.pathname : '/'
@@ -33,8 +43,19 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     const navigate = useCallback((to: string) => {
         if (typeof window === 'undefined') return;
         const target = new URL(to, window.location.origin);
-        window.history.pushState(null, '', target.pathname + target.search + target.hash);
-        setPathname(target.pathname);
+        if (target.origin !== window.location.origin) {
+            window.location.assign(target.href);
+            return;
+        }
+        if (target.href !== window.location.href) {
+            window.history.pushState(null, '', target.pathname + target.search + target.hash);
+        }
+        setPathname((prev) => {
+            if (prev !== target.pathname) {
+                window.scrollTo(0, 0);
+            }
+            return target.pathname;
+        });
     }, []);
 
     const value = useMemo(() => ({ pathname, navigate }), [pathname, navigate]);
@@ -55,9 +76,12 @@ interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
     href: string;
 }
 
-export function Link({ href, onClick, target, ...rest }: LinkProps) {
+export function Link({ href, onClick, target, download, ...rest }: LinkProps) {
     const ctx = useContext(RouterContext);
-    const isInternal = href.startsWith('/') && !target;
+    const isInternal = href.startsWith('/')
+        && !href.startsWith('//')
+        && (!target || target === '_self')
+        && download === undefined;
 
     const handleClick = (event: MouseEvent<HTMLAnchorElement>) => {
         onClick?.(event);
@@ -77,5 +101,5 @@ export function Link({ href, onClick, target, ...rest }: LinkProps) {
         ctx.navigate(href);
     };
 
-    return <a href={href} target={target} onClick={handleClick} {...rest} />;
+    return <a href={href} target={target} download={download} onClick={handleClick} {...rest} />;
 }

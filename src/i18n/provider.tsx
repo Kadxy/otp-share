@@ -15,7 +15,7 @@ import {
     resolveAcceptLanguage,
     type AppLocale,
 } from './config';
-import { usePathname } from '@/lib/router';
+import { matchSharePath, usePathname } from '@/lib/router';
 
 type MessageTree = Record<string, unknown>;
 type TranslationValues = Record<string, string | number>;
@@ -42,8 +42,8 @@ function detectInitialLocale(): AppLocale {
             ?.split('=')[1];
         if (isAppLocale(cookieMatch)) return cookieMatch;
 
-        const htmlLang = document.documentElement.lang;
-        if (isAppLocale(htmlLang)) return htmlLang;
+        const ssrLocale = document.documentElement.dataset.ssrLocale;
+        if (isAppLocale(ssrLocale)) return ssrLocale;
     }
 
     if (typeof navigator !== 'undefined') {
@@ -56,7 +56,7 @@ function detectInitialLocale(): AppLocale {
 function lookupMessage(tree: MessageTree, path: string): string {
     let current: unknown = tree;
     for (const part of path.split('.')) {
-        if (!current || typeof current !== 'object' || !(part in current)) {
+        if (!current || typeof current !== 'object' || !Object.hasOwn(current, part)) {
             return path;
         }
         current = (current as MessageTree)[part];
@@ -88,13 +88,17 @@ function DocumentLocaleSync({ locale }: { locale: AppLocale }) {
     const t = useTranslations('metadata');
 
     useEffect(() => {
-        const isSecureShare = pathname.startsWith('/s/');
+        const isSecureShare = matchSharePath(pathname) !== null;
         const title = isSecureShare ? t('secureShareTitle') : t('title');
         const description = isSecureShare ? t('secureShareDescription') : t('description');
 
         document.documentElement.lang = locale;
         document.title = title;
         document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute('content', description);
+
+        if (!isSecureShare) {
+            document.querySelector('meta[name="robots"][content*="noindex"]')?.remove();
+        }
     }, [locale, pathname, t]);
 
     return null;

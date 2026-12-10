@@ -388,8 +388,8 @@ docker run -d -p 3000:3000 \
 ```bash
 deno task check
 deno task lint
-deno task test
 deno task build
+deno task test
 ```
 
 CI 会对每个 Pull Request 运行类型检查、lint、单测/端到端测试并构建 amd64 和 arm64 镜像。只有 `main` 分支和发布标签才会推送镜像；推送后，CI 会在 amd64 和 arm64 runner 上用 `compose.yaml` 部署新镜像并做冒烟测试。

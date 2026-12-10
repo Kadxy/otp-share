@@ -1,6 +1,12 @@
 import { Buffer } from 'node:buffer';
 import { customAlphabet } from 'nanoid';
-import { createClient } from 'redis';
+import {
+    AbortError,
+    ConnectionTimeoutError,
+    createClient,
+    SocketTimeoutError,
+    TimeoutError,
+} from 'redis';
 import type { Digits } from '../src/components/TOTPCard/types.ts';
 
 const generateId = customAlphabet(
@@ -124,51 +130,184 @@ export function encodeShareBinaryPayload(input: {
 // ---------------------------------------------------------------------------
 // Built-in In-Memory Backend (zero-config when REDIS_URL is not set)
 // ---------------------------------------------------------------------------
+const MEMORY_DATA_OVERHEAD_BYTES = 256;
+const MEMORY_STATUS_OVERHEAD_BYTES = 128;
+const MEMORY_CLEANUP_INTERVAL_MS = 60_000;
+
 interface MemoryRecord {
     payload: Uint8Array;
+    bytes: number;
     expiresAtMs: number;
+    version: number;
 }
 
 interface StatusRecord {
     status: 'burned' | 'revoked';
+    bytes: number;
     expiresAtMs: number;
+    version: number;
+}
+
+interface ExpiryHeapNode {
+    id: string;
+    kind: 'data' | 'status';
+    expiresAtMs: number;
+    version: number;
+}
+
+class ExpiryMinHeap {
+    private readonly nodes: ExpiryHeapNode[] = [];
+
+    get size(): number {
+        return this.nodes.length;
+    }
+
+    clear(): void {
+        this.nodes.length = 0;
+    }
+
+    peek(): ExpiryHeapNode | undefined {
+        return this.nodes[0];
+    }
+
+    push(node: ExpiryHeapNode): void {
+        this.nodes.push(node);
+        let idx = this.nodes.length - 1;
+        while (idx > 0) {
+            const parent = (idx - 1) >> 1;
+            if (this.nodes[parent].expiresAtMs <= this.nodes[idx].expiresAtMs) break;
+            const tmp = this.nodes[parent];
+            this.nodes[parent] = this.nodes[idx];
+            this.nodes[idx] = tmp;
+            idx = parent;
+        }
+    }
+
+    pop(): ExpiryHeapNode | undefined {
+        const len = this.nodes.length;
+        if (len === 0) return undefined;
+        const top = this.nodes[0];
+        const last = this.nodes.pop()!;
+        if (len > 1) {
+            this.nodes[0] = last;
+            let idx = 0;
+            while (true) {
+                const left = idx * 2 + 1;
+                const right = left + 1;
+                let smallest = idx;
+                if (left < this.nodes.length && this.nodes[left].expiresAtMs < this.nodes[smallest].expiresAtMs) {
+                    smallest = left;
+                }
+                if (right < this.nodes.length && this.nodes[right].expiresAtMs < this.nodes[smallest].expiresAtMs) {
+                    smallest = right;
+                }
+                if (smallest === idx) break;
+                const tmp = this.nodes[idx];
+                this.nodes[idx] = this.nodes[smallest];
+                this.nodes[smallest] = tmp;
+                idx = smallest;
+            }
+        }
+        return top;
+    }
 }
 
 export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): ShareStoreBackend {
     const dataMap = new Map<string, MemoryRecord>();
     const statusMap = new Map<string, StatusRecord>();
+    const expiryHeap = new ExpiryMinHeap();
     let totalBytes = 0;
+    let nextVersion = 1;
 
-    const purgeExpired = (nowMs: number) => {
+    const compactHeapIfNeeded = () => {
+        const liveCount = dataMap.size + statusMap.size;
+        if (expiryHeap.size <= liveCount * 2 + 1024) return;
+        expiryHeap.clear();
         for (const [id, rec] of dataMap) {
-            if (rec.expiresAtMs <= nowMs) {
-                dataMap.delete(id);
-                totalBytes -= rec.payload.byteLength;
-            }
+            expiryHeap.push({ id, kind: 'data', expiresAtMs: rec.expiresAtMs, version: rec.version });
         }
         for (const [id, rec] of statusMap) {
-            if (rec.expiresAtMs <= nowMs) {
-                statusMap.delete(id);
+            expiryHeap.push({ id, kind: 'status', expiresAtMs: rec.expiresAtMs, version: rec.version });
+        }
+    };
+
+    const deleteData = (id: string, record: MemoryRecord) => {
+        dataMap.delete(id);
+        totalBytes -= record.bytes;
+        compactHeapIfNeeded();
+    };
+
+    const deleteStatus = (id: string, record: StatusRecord) => {
+        statusMap.delete(id);
+        totalBytes -= record.bytes;
+        compactHeapIfNeeded();
+    };
+
+    const isLiveNode = (node: ExpiryHeapNode): boolean => {
+        if (node.kind === 'data') {
+            const rec = dataMap.get(node.id);
+            return rec !== undefined && rec.version === node.version;
+        }
+        const rec = statusMap.get(node.id);
+        return rec !== undefined && rec.version === node.version;
+    };
+
+    const purgeExpired = (nowMs: number) => {
+        while (true) {
+            const top = expiryHeap.peek();
+            if (!top) break;
+            if (!isLiveNode(top)) {
+                expiryHeap.pop();
+                continue;
+            }
+            if (top.expiresAtMs > nowMs) break;
+            expiryHeap.pop();
+            if (top.kind === 'data') {
+                const rec = dataMap.get(top.id);
+                if (rec && rec.version === top.version) deleteData(top.id, rec);
+            } else {
+                const rec = statusMap.get(top.id);
+                if (rec && rec.version === top.version) deleteStatus(top.id, rec);
             }
         }
     };
 
     const evictIfNeeded = (incomingBytes: number) => {
-        while (totalBytes + incomingBytes > maxBytes && dataMap.size > 0) {
-            let shortestId: string | null = null;
-            let shortestExpiry = Infinity;
-            for (const [id, rec] of dataMap) {
-                if (rec.expiresAtMs < shortestExpiry) {
-                    shortestExpiry = rec.expiresAtMs;
-                    shortestId = id;
-                }
+        while (totalBytes + incomingBytes > maxBytes) {
+            const top = expiryHeap.pop();
+            if (!top) break;
+            if (!isLiveNode(top)) continue;
+            if (top.kind === 'data') {
+                const rec = dataMap.get(top.id);
+                if (rec && rec.version === top.version) deleteData(top.id, rec);
+            } else {
+                const rec = statusMap.get(top.id);
+                if (rec && rec.version === top.version) deleteStatus(top.id, rec);
             }
-            if (!shortestId) break;
-            const victim = dataMap.get(shortestId)!;
-            dataMap.delete(shortestId);
-            totalBytes -= victim.payload.byteLength;
         }
     };
+
+    const setStatus = (id: string, status: 'burned' | 'revoked', expiresAtMs: number) => {
+        const existing = statusMap.get(id);
+        if (existing) deleteStatus(id, existing);
+        if (MEMORY_STATUS_OVERHEAD_BYTES > maxBytes) return;
+        evictIfNeeded(MEMORY_STATUS_OVERHEAD_BYTES);
+        if (totalBytes + MEMORY_STATUS_OVERHEAD_BYTES > maxBytes) return;
+        const version = nextVersion++;
+        statusMap.set(id, {
+            status,
+            bytes: MEMORY_STATUS_OVERHEAD_BYTES,
+            expiresAtMs,
+            version,
+        });
+        totalBytes += MEMORY_STATUS_OVERHEAD_BYTES;
+        expiryHeap.push({ id, kind: 'status', expiresAtMs, version });
+    };
+
+    const cleanupTimer = setInterval(() => {
+        purgeExpired(Date.now());
+    }, MEMORY_CLEANUP_INTERVAL_MS);
+    Deno.unrefTimer(cleanupTimer);
 
     const decodeBcdSlice = (payload: Uint8Array, startByte: number, count: number, stride: number): string[] => {
         const codes = new Array<string>(count);
@@ -202,15 +341,21 @@ export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): Share
                 allowRevoke: input.allowRevoke,
                 expiresAt: expiresAtMs,
             });
+            const entryBytes = payload.byteLength + MEMORY_DATA_OVERHEAD_BYTES;
+            if (entryBytes > maxBytes) {
+                return Promise.reject(new Error('Share entry exceeds memory store capacity'));
+            }
 
-            evictIfNeeded(payload.byteLength);
+            evictIfNeeded(entryBytes);
 
             for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt += 1) {
                 const id = generateId();
                 if (dataMap.has(id) || statusMap.has(id)) continue;
 
-                dataMap.set(id, { payload, expiresAtMs });
-                totalBytes += payload.byteLength;
+                const version = nextVersion++;
+                dataMap.set(id, { payload, bytes: entryBytes, expiresAtMs, version });
+                totalBytes += entryBytes;
+                expiryHeap.push({ id, kind: 'data', expiresAtMs, version });
                 return Promise.resolve(id);
             }
 
@@ -223,15 +368,12 @@ export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): Share
             const record = dataMap.get(id);
 
             if (!record || record.expiresAtMs <= nowMs) {
-                if (record) {
-                    dataMap.delete(id);
-                    totalBytes -= record.payload.byteLength;
-                }
+                if (record) deleteData(id, record);
                 const marker = statusMap.get(id);
                 if (marker && marker.expiresAtMs > nowMs) {
                     return Promise.resolve({ status: marker.status });
                 }
-                if (marker) statusMap.delete(id);
+                if (marker) deleteStatus(id, marker);
                 return Promise.resolve({ status: 'not_found' });
             }
 
@@ -251,8 +393,7 @@ export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): Share
 
             if (currentIndex < 0 || currentIndex >= codeCount) {
                 if (currentIndex >= codeCount) {
-                    dataMap.delete(id);
-                    totalBytes -= payload.byteLength;
+                    deleteData(id, record);
                 }
                 return Promise.resolve({ status: 'out_of_sync' });
             }
@@ -265,10 +406,9 @@ export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): Share
             const codes = decodeBcdSlice(payload, HEADER_SIZE + currentIndex * stride, take, stride);
 
             if (burnAfterReading) {
-                dataMap.delete(id);
-                totalBytes -= payload.byteLength;
+                deleteData(id, record);
                 if (record.expiresAtMs > nowMs) {
-                    statusMap.set(id, { status: 'burned', expiresAtMs: record.expiresAtMs });
+                    setStatus(id, 'burned', record.expiresAtMs);
                 }
             }
 
@@ -296,17 +436,14 @@ export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): Share
             const record = dataMap.get(id);
 
             if (!record || record.expiresAtMs <= nowMs) {
-                if (record) {
-                    dataMap.delete(id);
-                    totalBytes -= record.payload.byteLength;
-                }
+                if (record) deleteData(id, record);
                 const marker = statusMap.get(id);
                 if (marker && marker.expiresAtMs > nowMs) {
                     return Promise.resolve({
                         status: marker.status === 'revoked' ? 'already_revoked' : 'burned',
                     });
                 }
-                if (marker) statusMap.delete(id);
+                if (marker) deleteStatus(id, marker);
                 return Promise.resolve({ status: 'not_found' });
             }
 
@@ -315,10 +452,14 @@ export function createMemoryShareStore(maxBytes = MEMORY_STORE_MAX_BYTES): Share
                 return Promise.resolve({ status: 'revoke_disabled' });
             }
 
-            dataMap.delete(id);
-            totalBytes -= record.payload.byteLength;
-            statusMap.set(id, { status: 'revoked', expiresAtMs: record.expiresAtMs });
+            deleteData(id, record);
+            setStatus(id, 'revoked', record.expiresAtMs);
             return Promise.resolve({ status: 'revoked' });
+        },
+
+        close(): Promise<void> {
+            clearInterval(cleanupTimer);
+            return Promise.resolve();
         },
     };
 }
@@ -527,14 +668,43 @@ return 2
 `;
 
 function normalizeRedisError(error: unknown): never {
+    if (error instanceof ShareStoreTimeoutError) {
+        throw error;
+    }
     if (
-        error instanceof Error
-        && (error.name === 'AbortError' || error.name === 'TimeoutError')
+        error instanceof AbortError
+        || error instanceof ConnectionTimeoutError
+        || error instanceof SocketTimeoutError
+        || error instanceof TimeoutError
+        || (
+            error instanceof Error
+            && (error.name === 'AbortError' || error.name === 'TimeoutError')
+        )
     ) {
         throw new ShareStoreTimeoutError();
     }
 
     throw error;
+}
+
+function withCommandTimeout<T>(promise: Promise<T>, timeoutMs = REDIS_TIMEOUT_MS): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+        const timer = setTimeout(() => {
+            reject(new ShareStoreTimeoutError());
+        }, timeoutMs);
+        Deno.unrefTimer(timer);
+
+        promise.then(
+            (value) => {
+                clearTimeout(timer);
+                resolve(value);
+            },
+            (err) => {
+                clearTimeout(timer);
+                reject(err);
+            },
+        );
+    });
 }
 
 function dataKey(id: string): string {
@@ -562,8 +732,10 @@ export function createRedisShareStore(url: string): ShareStoreBackend {
     let connectPromise: Promise<void> | null = null;
 
     async function getClient() {
-        if (!client.isOpen) {
-            connectPromise ??= client
+        if (connectPromise) {
+            await connectPromise;
+        } else if (!client.isOpen) {
+            connectPromise = client
                 .connect()
                 .then(() => undefined)
                 .finally(() => {
@@ -578,7 +750,13 @@ export function createRedisShareStore(url: string): ShareStoreBackend {
         kind: 'redis',
 
         async createShare(input: CreateShareInput): Promise<string> {
-            const redis = await getClient();
+            let redis: Awaited<ReturnType<typeof getClient>>;
+            try {
+                redis = await getClient();
+            } catch (error) {
+                normalizeRedisError(error);
+            }
+
             const timedRedis = redis.withAbortSignal(AbortSignal.timeout(REDIS_TIMEOUT_MS));
             const expiresInSeconds = EXPIRY_SECONDS[input.expiresIn];
             const expiresAt = Date.now() + expiresInSeconds * 1000;
@@ -598,10 +776,12 @@ export function createRedisShareStore(url: string): ShareStoreBackend {
                 let result: unknown;
 
                 try {
-                    result = await timedRedis.eval(CREATE_SCRIPT, {
-                        keys: [dataKey(id), statusKey(id)],
-                        arguments: [payload, String(expiresInSeconds)],
-                    });
+                    result = await withCommandTimeout(
+                        timedRedis.eval(CREATE_SCRIPT, {
+                            keys: [dataKey(id), statusKey(id)],
+                            arguments: [payload, String(expiresInSeconds)],
+                        }),
+                    );
                 } catch (error) {
                     normalizeRedisError(error);
                 }
@@ -613,16 +793,18 @@ export function createRedisShareStore(url: string): ShareStoreBackend {
         },
 
         async consumeShare(id: string): Promise<ConsumeShareResult> {
-            const redis = await getClient();
-            const timedRedis = redis.withAbortSignal(AbortSignal.timeout(REDIS_TIMEOUT_MS));
             const nowSeconds = Math.floor(Date.now() / 1000);
             let result: unknown;
 
             try {
-                result = await timedRedis.eval(CONSUME_SCRIPT, {
-                    keys: [dataKey(id), statusKey(id)],
-                    arguments: [String(nowSeconds)],
-                });
+                const redis = await getClient();
+                const timedRedis = redis.withAbortSignal(AbortSignal.timeout(REDIS_TIMEOUT_MS));
+                result = await withCommandTimeout(
+                    timedRedis.eval(CONSUME_SCRIPT, {
+                        keys: [dataKey(id), statusKey(id)],
+                        arguments: [String(nowSeconds)],
+                    }),
+                );
             } catch (error) {
                 normalizeRedisError(error);
             }
@@ -670,15 +852,17 @@ export function createRedisShareStore(url: string): ShareStoreBackend {
         },
 
         async revokeShare(id: string): Promise<RevokeShareResult> {
-            const redis = await getClient();
-            const timedRedis = redis.withAbortSignal(AbortSignal.timeout(REDIS_TIMEOUT_MS));
             let result: unknown;
 
             try {
-                result = await timedRedis.eval(REVOKE_SCRIPT, {
-                    keys: [dataKey(id), statusKey(id)],
-                    arguments: [],
-                });
+                const redis = await getClient();
+                const timedRedis = redis.withAbortSignal(AbortSignal.timeout(REDIS_TIMEOUT_MS));
+                result = await withCommandTimeout(
+                    timedRedis.eval(REVOKE_SCRIPT, {
+                        keys: [dataKey(id), statusKey(id)],
+                        arguments: [],
+                    }),
+                );
             } catch (error) {
                 normalizeRedisError(error);
             }
