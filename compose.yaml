@@ -4,7 +4,6 @@ services:
   app:
     image: ghcr.io/kadxy/otp-share:${OTP_SHARE_TAG:-latest}
     restart: unless-stopped
-    init: true
     ports:
       - "${PORT:-3000}:3000"
     environment:
