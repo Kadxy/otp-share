@@ -90,6 +90,8 @@ jobs:
           base=http://127.0.0.1:3000
           curl -fsS -o /dev/null "$base/"
           curl -fsS -o /dev/null "$base/icon.svg"
+          curl -fsS "$base/robots.txt" | grep -q 'Sitemap: http://127.0.0.1:3000/sitemap.xml'
+          curl -fsS "$base/sitemap.xml" | grep -q '<loc>http://127.0.0.1:3000/</loc>'
           test "$(curl -s -o /dev/null -w '%{http_code}' --path-as-is "$base/%2e%2e%2fserver/main.ts")" = 404
           code=$(curl -fsS "$base/api/code?secret=JBSWY3DPEHPK3PXP&format=text")
           [[ "$code" =~ ^[0-9]{6}$ ]]

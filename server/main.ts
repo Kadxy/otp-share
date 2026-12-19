@@ -458,6 +458,64 @@ function relativeRedirect(location: string, status: 302 | 308 = 302): Response {
     });
 }
 
+function resolveRequestOrigin(request: Request, url: URL): string {
+    const forwardedProto = request.headers.get('x-forwarded-proto')
+        ?.split(',')[0]
+        ?.trim()
+        .toLowerCase();
+    const protocol = forwardedProto === 'http' || forwardedProto === 'https'
+        ? `${forwardedProto}:`
+        : url.protocol;
+    return `${protocol}//${url.host}`;
+}
+
+function buildRobotsTxt(origin: string): string {
+    return [
+        'User-agent: *',
+        'Content-Signal: ai-train=no, search=yes, ai-input=yes',
+        'Allow: /',
+        'Disallow: /api/',
+        'Disallow: /s/',
+        'Disallow: /view',
+        '',
+        'User-agent: OAI-SearchBot',
+        'User-agent: Claude-SearchBot',
+        'User-agent: PerplexityBot',
+        'User-agent: Amzn-SearchBot',
+        'User-agent: DuckAssistBot',
+        'User-agent: Meta-WebIndexer',
+        'Allow: /',
+        'Disallow: /api/',
+        'Disallow: /s/',
+        'Disallow: /view',
+        '',
+        'User-agent: GPTBot',
+        'User-agent: ClaudeBot',
+        'User-agent: Claude-Web',
+        'User-agent: Google-Extended',
+        'User-agent: Applebot-Extended',
+        'User-agent: CCBot',
+        'User-agent: Bytespider',
+        'User-agent: Amazonbot',
+        'Disallow: /',
+        '',
+        `Sitemap: ${origin}/sitemap.xml`,
+        '',
+    ].join('\n');
+}
+
+function buildSitemapXml(origin: string): string {
+    return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        '  <url>',
+        `    <loc>${origin}/</loc>`,
+        '  </url>',
+        '</urlset>',
+        '',
+    ].join('\n');
+}
+
 function ensureTrailingSlash(url: URL): URL {
     return url.href.endsWith('/') ? url : new URL(`${url.href}/`);
 }
@@ -689,6 +747,37 @@ export function createAppHandler(options: AppOptions = {}) {
         // 6. Home page
         if (pathname === '/' && (method === 'GET' || isHead)) {
             return await serveHtmlPage(request, null, isHead);
+        }
+
+        // 6b. robots.txt and sitemap.xml
+        if (pathname === '/robots.txt') {
+            if (method !== 'GET' && !isHead) return methodNotAllowed('GET, HEAD');
+            const body = textEncoder.encode(buildRobotsTxt(resolveRequestOrigin(request, url)));
+            return new Response(isHead ? null : body, {
+                status: 200,
+                headers: {
+                    'Content-Type': 'text/plain; charset=utf-8',
+                    'Content-Length': String(body.byteLength),
+                    'Cache-Control': 'public, max-age=3600',
+                    'Vary': 'Host, X-Forwarded-Proto',
+                    'X-Content-Type-Options': 'nosniff',
+                },
+            });
+        }
+
+        if (pathname === '/sitemap.xml') {
+            if (method !== 'GET' && !isHead) return methodNotAllowed('GET, HEAD');
+            const body = textEncoder.encode(buildSitemapXml(resolveRequestOrigin(request, url)));
+            return new Response(isHead ? null : body, {
+                status: 200,
+                headers: {
+                    'Content-Type': 'application/xml; charset=utf-8',
+                    'Content-Length': String(body.byteLength),
+                    'Cache-Control': 'public, max-age=3600',
+                    'Vary': 'Host, X-Forwarded-Proto',
+                    'X-Content-Type-Options': 'nosniff',
+                },
+            });
         }
 
         // 7. Static assets from dist/
